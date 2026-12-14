@@ -33,7 +33,7 @@ Use a disposable game copy and a separate cache. Keep the game closed during ass
 
 ## Steam and launch regression checks
 
-1. From a cold cache, click **Custom assets** five times quickly. Repeat by opening the packaged editor directly five times. Expect one editor and a single active extractor. Check the progress stages, elapsed time, cancel button, focus when reopening, and restart after exit.
+1. From a cold cache, click **Custom assets** five times quickly. Repeat by opening the packaged editor directly five times. Expect one editor and a single active extractor. Check the progress stages, elapsed time, cancel button, focus when reopening, and restart after exit. After a long scan, open Bow A in a normal window and maximize it. The preview, player and action buttons should remain visible in both sizes. The layout tests simulate 520 progress updates in Russian and English.
 2. In a disposable installation, change only the build ID. The previous cache should be reused. Mark the Steam update as pending and verify the editor blocks writes.
 3. Using a compatible local test package, add one movie to the same mount. Check the separate catalogue, the additional clip and all three asset types in an older preset. Back up the layer and verify its checksums before and after a forced repack failure.
 4. Reject a changed layer, an extra container and an unsupported container version. A verified existing layer can be moved to a backup when Steam is idle. The native launcher must suspend the bundled Senko payload on unrecognized content.

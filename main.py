@@ -652,8 +652,13 @@ class Window(QWidget):
         self.waitpage=Background('wait');self.stack.addWidget(self.waitpage)
         flow=layout(self.waitpage,True,(46,50,35,50),16);flow.addStretch()
         self.working=label('','eyebrow');flow.addWidget(self.working)
-        self.step=label('','hero');self.step.setWordWrap(True);flow.addWidget(self.step)
-        self.step.setMaximumWidth(444);thisfont=QFont('Georgia');thisfont.setBold(True);thisfont.setPixelSize(28);self.step.setFont(thisfont);self.step.setSizePolicy(QSizePolicy.Preferred,QSizePolicy.Preferred);self.bar=Fuse();self.bar.setMaximumWidth(420);self.bar.setTextVisible(False);self.bar.setFixedHeight(28);flow.addWidget(self.bar)
+        self.step=label('','hero')
+        self.step.setMaximumWidth(444)
+        self.step.setMinimumHeight(66)
+        self.step.setWordWrap(True)
+        thisfont=QFont('Georgia');thisfont.setBold(True);thisfont.setPixelSize(28);self.step.setFont(thisfont)
+        flow.addWidget(self.step)
+        self.bar=Fuse();self.bar.setMaximumWidth(420);self.bar.setTextVisible(False);self.bar.setFixedHeight(28);flow.addWidget(self.bar)
         self.workinfo=label('','mono');self.workinfo.setWordWrap(True);flow.addWidget(self.workinfo)
         self.cancelWork=button(t('Cancel','Отмена'),lambda:self.abort.set(),'export')
         flow.addWidget(self.cancelWork,0,Qt.AlignLeft);self.cancelWork.hide();flow.addStretch()
@@ -735,7 +740,9 @@ class Window(QWidget):
                    'Checking the cache':'Проверяю кэш',
                    'Preparing the catalogue':'Готовлю каталог'})
         self.bar.setValue(n);words=t(s,ru.get(s,s))
-        self.step.setText(words);self.step.setMinimumHeight(max(66,self.step.heightForWidth(self.step.maximumWidth())+10))
+        # QLabel includes its existing minimum in heightForWidth. Feeding this
+        # back on every update also grows the hidden page and the preview.
+        if self.step.text()!=words:self.step.setText(words)
         if self.loading:self.load_info();return
         name=self.db.assets[self.k]['name'] if self.k else 'Steam  /  '+self.db.build_id
         self.workinfo.setText(f'{n}%     /     {name}')
