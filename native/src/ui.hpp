@@ -65,6 +65,7 @@ struct ScreenState {
     int lang = 0, manual = -1, hot = None, down = None, focus = None;
     bool installed = false, hasSteam = false, voice = true, textures = true;
     int notice=0;
+    int opening=0;
     bool scenesActive = false, texturesActive = false;
     PackState state = Incompatible;
 };
@@ -410,7 +411,15 @@ inline void Renderer::menu(){
         diamond(x,yy,2,hi?carmine:rice);
         txt(label,x+26,yy,19,hi?0xffd199:(act==Workshop?amber:rice),315,-1);
     };
-    entry(Workshop,DiscordLabel+1+u.lang,379);
+    if(u.opening){
+        brush(36,379,344,30,0x722123,0x532024,5,208);
+        txt(DiscordLabel+1+u.lang,77,379,17,amber,140,-1);
+        txt(t(W_working),230,379,14,rice,132,-1);
+        float x=61+float(u.opening%10)*27;
+        seg(60,393,365,393,1,amber,90);
+        seg(x,393,x+55,393,2,amber,245);
+        hit(Workshop,55,364,343,30);
+    }else entry(Workshop,DiscordLabel+1+u.lang,379);
     entry(Options,t(W_settings),410);
     entry(Guide,FamTotal+1+9*u.lang,441);
     entry(About,t(W_about),472);

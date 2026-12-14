@@ -1,6 +1,6 @@
 """Media converters for the cooked Windows data. Never change the dimensions or timeline."""
 from pathlib import Path
-import struct, subprocess as sp, os, sys, ctypes as ct, re, wave, tempfile
+import struct, subprocess as sp, os, sys, ctypes as ct, re, wave, tempfile, time
 from fractions import Fraction
 import av
 import numpy as np
@@ -12,14 +12,27 @@ TOOLS=Path(os.environ.get('SENKO_TOOLS', HERE/'tools'))
 GAME='PUKEY_GODDESS_SHOT_TRICK'
 def require(test,reason):
     if not test: raise ValueError(reason)
-def run(tool,*args,timeout=1800):
+def run(tool,*args,timeout=1800,watch=None):
     exe=TOOLS/(tool+'.exe')
     if not exe.is_file(): raise FileNotFoundError(f'Missing local tool: {exe.name}')
-    p=sp.run([str(exe),*map(str,args)],stdin=sp.DEVNULL,stdout=sp.PIPE,stderr=sp.STDOUT,
-             timeout=timeout,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
-    if p.returncode:
-        raise RuntimeError(tool+' '+p.stdout.decode('utf-8','replace')[-500:])
-    return p.stdout
+    cmd=[str(exe),*map(str,args)]
+    with sp.Popen(cmd,stdin=sp.DEVNULL,stdout=sp.PIPE,stderr=sp.STDOUT,
+                  creationflags=getattr(sp,'CREATE_NO_WINDOW',0)) as p:
+        start=time.monotonic()
+        try:
+            while True:
+                try:
+                    output=p.communicate(timeout=.4 if watch else timeout)[0]
+                    break
+                except sp.TimeoutExpired:
+                    if not watch or time.monotonic()-start>=timeout:raise
+                    watch(p.pid)
+        except BaseException:
+            if p.poll() is None:p.kill()
+            p.communicate()
+            raise
+        if p.returncode:raise RuntimeError(tool+' '+output.decode('utf-8','replace')[-500:])
+        return output
 def ff(*args):
     return run('ffmpeg','-nostdin','-hide_banner','-v','error','-y','-protocol_whitelist','file,pipe',*args)
 

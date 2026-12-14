@@ -151,6 +151,7 @@ struct Result {
     bool famError = false;
     Notice notice = Verified;
     bool original=false;
+    bool customMismatch=false;
     bool texturesActive = false;
     bool scenesActive = false;
     void status(const Installation &installed) {
@@ -193,7 +194,10 @@ Result work(Task t, Game previous, Path pick, Session proof, bool voice, bool te
         // The independent workshop layer must never appear in a vanilla launch.
         const auto custom=contentDir(r.g)/L"Paks"/L"SenkoCustom";
         if(existsAt(contentDir(r.g)/L".senko-open-write"))return stop(Conflict);
-        if(existsAt(custom) && (r.notice==StockOnly || t==Restore))return stop(Conflict);
+        if(existsAt(custom) && (t==Restore || !workshopMatches(r.g))){
+            r.customMismatch=t==Check;
+            return stop(Conflict);
+        }
         if(r.notice==StockOnly){
             if(t!=Check)return stop(StockOnly);
             if(!moveManaged(r.g,true,stay))return stop(stay()?Conflict:Updating);
@@ -318,6 +322,27 @@ struct App {
     Session session;
     std::future<Result> job;
     ULONGLONG deadline = 0, manifestCheck=0;
+    HANDLE editor=nullptr;
+    ~App(){if(editor)CloseHandle(editor);}
+    bool editorSignal(bool raise){
+        HANDLE h=OpenEventW(raise?EVENT_MODIFY_STATE:SYNCHRONIZE,FALSE,
+            raise?L"Local\\SenkoWorkshop.4150720.Show.1":L"Local\\SenkoWorkshop.4150720.Ready.1");
+        if(!h)return false;
+        if(raise){
+            if(editor)AllowSetForegroundWindow(GetProcessId(editor));
+            SetEvent(h);
+        }
+        CloseHandle(h);return true;
+    }
+    void pollEditor(){
+        if(!editor)return;
+        const bool exited=WaitForSingleObject(editor,0)!=WAIT_TIMEOUT;
+        const bool opening=!exited && ui.opening && !editorSignal(false);
+        if(exited){CloseHandle(editor);editor=nullptr;}
+        if(!ui.opening)return;
+        ui.opening=opening?1+ui.opening%10:0;
+        if(ui.page==Home)draw();
+    }
     App() : renderer(resource(101), resource(102)) {
         ui.textures = reg(HKEY_CURRENT_USER, Preferences, L"UseFamTextures") != L"0";
         ui.voice = reg(HKEY_CURRENT_USER,Preferences,L"UseSenkoVoice")!=L"0";
@@ -378,6 +403,7 @@ struct App {
     }
     void tick() {
         using namespace std::chrono;
+        pollEditor();
         if (job.valid() && job.wait_for(milliseconds(0)) == std::future_status::ready) {
             auto r = job.get();
             // A running game can short-circuit work() before any files were inspected.
@@ -418,6 +444,11 @@ struct App {
             if (r.notice==Updating || r.notice==Conflict || r.notice==StockOnly) {
                 session.clear();
                 page(Home);
+                if(r.customMismatch)
+                    MessageBoxW(window,ui.lang==0 ?
+                        L"Открой «Свои ассеты» и проверь замены после обновления игры." :
+                        L"Open Custom assets to review your replacements after the game update.",
+                        L"Senko Workshop",MB_OK|MB_ICONINFORMATION);
                 if(r.original && r.task==Check)run(false);
                 return;
             }
@@ -494,11 +525,21 @@ struct App {
         }
         switch (a) {
         case Workshop: {
+            pollEditor();
+            if(editorSignal(true) || editor)break;
             auto tool=launcherDir()/L"Workshop"/L"SenkoWorkshop.exe";
             if(!file(tool)){page(Error);return;}
             wstring args=L"--lang "+std::to_wstring(ui.lang);
             if(game.found())args+=L" --game \""+game.root.wstring()+L"\"";
-            if((INT_PTR)ShellExecuteW(window,L"open",tool.c_str(),args.c_str(),tool.parent_path().c_str(),SW_SHOWNORMAL)<=32)page(Error);
+            auto folder=tool.parent_path();
+            ui.opening=1;draw();UpdateWindow(window);
+            SHELLEXECUTEINFOW info{};
+            info.cbSize=sizeof(info);info.fMask=SEE_MASK_NOCLOSEPROCESS|SEE_MASK_FLAG_NO_UI;
+            info.hwnd=window;info.lpVerb=L"open";info.lpFile=tool.c_str();
+            info.lpParameters=args.c_str();info.lpDirectory=folder.c_str();info.nShow=SW_SHOWNORMAL;
+            if(!ShellExecuteExW(&info)||!info.hProcess){
+                ui.opening=0;page(Error);
+            }else editor=info.hProcess;
             break;
         }
         case Play:

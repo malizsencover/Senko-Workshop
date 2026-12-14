@@ -1,5 +1,9 @@
 """Senko Workshop · optional launcher companion."""
-import sys, os, argparse, wave, shutil
+import sys, os, argparse, wave, shutil, time
+if __name__=='__main__':
+    from startup import Instance
+    instance=Instance()
+    if not instance.owner:sys.exit(0)
 from pathlib import Path
 from PySide6.QtCore import Qt, QThread, Signal, QTimer, QUrl, QRect, QRectF, QPointF
 from PySide6.QtGui import QColor, QPainter, QPixmap, QImage, QFont, QFontDatabase, QLinearGradient, QDesktopServices, QPen, QIcon, QBrush
@@ -655,8 +659,24 @@ class Window(QWidget):
         flow.addWidget(self.cancelWork,0,Qt.AlignLeft);self.cancelWork.hide();flow.addStretch()
         self.blank=named('blank');self.stack.addWidget(self.blank);row=layout(self.blank)
         self.blanktext=label(t('No matching assets','Ничего не найдено'),'small');self.blanktext.setWordWrap(True);self.blanktext.setAlignment(Qt.AlignCenter);row.addWidget(self.blanktext)
-        self.task(db.load,lambda _:self.refresh(),t('READING GAME','ЧТЕНИЕ ИГРЫ'),True)
+        self.loading=True
+        self.loadStart=time.monotonic()
+        self.elapsed=QTimer(self)
+        self.elapsed.timeout.connect(self.load_info)
+        self.elapsed.start(500)
+        self.closing=False
+        self.task(lambda cb:db.load(cb,cancel=self.abort),lambda _:self.refresh(),t('READING GAME','ЧТЕНИЕ ИГРЫ'),True,True)
+    def load_info(self):
+        if not self.loading:return
+        minutes,seconds=divmod(int(time.monotonic()-self.loadStart),60)
+        build=self.db.build_id
+        details=self.db.detail
+        self.workinfo.setText(f'{self.bar.value()}%    /    {minutes:02d}:{seconds:02d}    /    Steam {build}\n{details}')
     def closeEvent(self,e):
+        if self.loading and self.busy:
+            self.closing=True;self.abort.set()
+            self.step.setText(t('Stopping scan…','Останавливаю проверку…'))
+            e.ignore();return
         if self.busy:e.ignore()
         else:self.stop();e.accept()
     def task(self,fn,done,caption,show=True,cancellable=False):
@@ -675,6 +695,10 @@ class Window(QWidget):
     def finished(self):
         self.worker.deleteLater();self.worker=None;self.cancelWork.hide()
         self.busy=False;self.side.setEnabled(True);self.page.setEnabled(True)
+        if self.loading:
+            self.elapsed.stop();self.loading=False
+            if self.closing or self.problem=='Cancelled':
+                self.close();return
         if self.hadfocus:self.hadfocus.setFocus()
         if not self.problem:
             try:self.complete(self.returned);return
@@ -682,11 +706,21 @@ class Window(QWidget):
         self.stack.setCurrentWidget(self.page if self.k else self.blank)
         if not self.k:
             self.blanktext.setText(self.problem)
-            if self.db.active.is_dir() and not self.db.lock.exists():
+            if self.db.active.is_dir() and not self.db.lock.exists() and self.db.layer_conflict:
+                if self.db.pending_layer and self.working.text()!=t('REBUILDING','ПЕРЕСБОРКА'):
+                    text=t('PGST has updated. Rebuild your replacements for the new files? Workshop will keep a backup.',
+                           'Игра обновилась. Пересобрать замены для новых файлов? Workshop сохранит резервную копию.')
+                    if QMessageBox.question(self,'Senko Workshop',text)==QMessageBox.Yes:
+                        self.task(lambda cb:studio.migrate_layer(self.db,cb),lambda _:self.refresh(),t('REBUILDING','ПЕРЕСБОРКА'))
+                        return
                 msg=t('The workshop could not load. Move the custom layer to a backup outside Paks?', 'Мастерская не загрузилась. Перенести свои замены в резервную папку вне Paks?')
                 if QMessageBox.question(self,'Senko',self.problem+'\n\n'+msg)==QMessageBox.Yes:
                     try:
-                        dst=self.db.park();self.blanktext.setText(t('Saved in ','Сохранено в ')+str(dst));return
+                        dst=self.db.park()
+                        QMessageBox.information(self,'Senko',t('Saved in ','Сохранено в ')+str(dst))
+                        if self.db.assets:self.refresh()
+                        else:self.close()
+                        return
                     except Exception as e:self.problem=str(e)
         if self.problem=='Cancelled':
             self.status.setText(t('Cancelled','Отменено'));return
@@ -695,9 +729,15 @@ class Window(QWidget):
         ru={'Checking Steam files':'Проверяю файлы Steam','Reading game content · first launch may take several minutes':'Читаю ресурсы игры. Первый запуск займёт несколько минут','Indexing media':'Собираю каталог','Checking video timelines':'Проверяю видео','Checking custom layer':'Проверяю замены','Checking installed assets':'Проверяю текущие ассеты','Matching frame rate and duration':'Подгоняю частоту и длительность','Rebuilding texture levels':'Собираю уровни текстуры','Matching sample rate and channels':'Подгоняю частоту и каналы','Decoding the replacement':'Проверяю декодирование','Preparing the custom layer':'Подготавливаю замены','Packing textures and sound':'Упаковываю текстуры и звук','Packing movie tracks':'Упаковываю видео','Verifying game packages':'Проверяю пакеты','Activating custom layer':'Применяю замены','Ready':'Готово','Preparing':'Подготовка'}
         if self.cancelWork.isVisible() and (self.abort.is_set() or s in ('Preparing the custom layer','Ready')):
             self.cancelWork.setEnabled(False);self.cancelWork.hide()
+        ru.update({'Verifying updated packages':'Проверяю обновление игры',
+                   'Unpacking game assets':'Распаковываю ресурсы',
+                   'Unpacking videos':'Распаковываю видео',
+                   'Checking the cache':'Проверяю кэш',
+                   'Preparing the catalogue':'Готовлю каталог'})
         self.bar.setValue(n);words=t(s,ru.get(s,s))
         self.step.setText(words);self.step.setMinimumHeight(max(66,self.step.heightForWidth(self.step.maximumWidth())+10))
-        name=self.db.assets[self.k]['name'] if self.k else 'Steam  /  '+lib.BUILD
+        if self.loading:self.load_info();return
+        name=self.db.assets[self.k]['name'] if self.k else 'Steam  /  '+self.db.build_id
         self.workinfo.setText(f'{n}%     /     {name}')
     def filter(self,m):
         self.mode=m;self.refresh()
@@ -878,5 +918,6 @@ def main():
         game=QFileDialog.getExistingDirectory(None,t('Choose the Steam game folder','Выберите папку игры в Steam'))
     if not game:return
     win=Window(lib.Library(game,args.cache));win.show()
+    if __name__=='__main__':instance.attach(win)
     sys.exit(app.exec())
 if __name__=='__main__':main()

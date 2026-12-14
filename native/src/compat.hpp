@@ -40,6 +40,40 @@ inline bool hasParked(const Game&g){
 inline bool recognized(const Installation &s){
     return std::find(s.groups.begin(),s.groups.end(),Foreign)==s.groups.end();
 }
+// A custom layer is built against the current packages, independent of the bundled
+// Senko payload. Recheck both sides before handing it to Steam after an update.
+inline bool workshopMatches(const Game& g) {
+    const auto packs=contentDir(g)/L"Paks", layer=packs/L"SenkoCustom";
+    if(!under(g.root,layer)||!dir(layer))return false;
+    const auto manifest=layer/L"workshop.json", proof=layer/L"workshop.check";
+    if(!file(manifest))return false;
+    const bool legacy=!existsAt(proof);
+    if(std::distance(fs::directory_iterator(layer),fs::directory_iterator())!=(legacy?4:5))return false;
+    string expected="SenkoWorkshop/1\n";
+    for(const auto &f:baseFiles){
+        const auto sum=digest(packs/f.name);
+        if(sum.empty()||(legacy && sum!=f.hash))return false;
+        expected+=sum+"\n";
+    }
+    for(const auto& entry:fs::directory_iterator(packs)){
+        const auto ext=lower(entry.path().extension().u8string());
+        if(ext!=".pak" && ext!=".ucas" && ext!=".utoc")continue;
+        bool stock=false;
+        for(const auto &f:baseFiles)if(entry.path().filename()==f.name)stock=true;
+        if(!stock)return false;
+    }
+    for(auto name:{"SenkoCustom_3_P.pak","SenkoCustom_3_P.utoc","SenkoCustom_3_P.ucas","workshop.json"}){
+        const auto sum=digest(layer/name);
+        if(sum.empty())return false;
+        expected+=sum+"\n";
+    }
+    if(legacy){
+        auto text=readSmall(manifest);
+        return !text.empty() && text.find("\"profile\"")==string::npos &&
+               text.find("\"27263398\"")!=string::npos;
+    }
+    return readSmall(proof)==expected;
+}
 // Park only fully identified payloads outside Paks. Never follow junctions, merge
 // directories or touch third party mounts. Roll back in reverse order on errors.
 template<typename Ready> bool moveManaged(const Game& g,bool park,Ready ready){

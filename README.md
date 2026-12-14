@@ -1,5 +1,5 @@
 # Senko · Asset Workshop
-Windows · **1.5.0 beta** · PGST Steam build **27263398**
+Windows · **1.5.0 beta** · PGST on Steam · Reference build **27263398**
 
 Senko Workshop lets players preview, export and replace images, sounds and movies from a local Steam installation. They can share selected changes as a single .senkomod preset and undo the last import. This repository contains the editor, the Windows launcher source, build instructions and tests. Game content, Senko artwork, voices, recordings and native media tools stay separate.
 
@@ -13,27 +13,37 @@ Open Templates to create a local preset or export a .senkomod file. Use Ctrl or 
 
 A .senkomod v1 file is a stored ZIP with a UTF-8 manifest.json and media/<asset key> entries (PNG, PCM WAV or MP4). Only selected Workshop edits are included. No paths to the sender's files, game containers or executable dependencies are needed. Editors can inspect the game build, target keys, media types and SHA-256 hashes. Hashes check integrity and do not authenticate authors. Open files from trusted sources. Make sure you have permission to share any included media.
 
-Drop a preset on the Workshop or open Templates. Select an asset and compare both versions before choosing what to apply. Matching edits are skipped by default. Applied entries are merged in a single transaction. You can undo the last template while the installed set still matches and its cache is present. Local presets are stored in Templates beside the launcher. Templates from legacy caches use the decoded previews for images and audio. A template covers Workshop overrides, not the entire native Senko package. Presets currently target build 27263398.
+Drop a preset on the Workshop or open Templates. Select an asset and compare both versions before choosing what to apply. Matching edits are skipped by default. Applied entries are merged in a single transaction. You can undo the last template while the installed set still matches and its cache is present. Local presets are stored in Templates beside the launcher. Templates from legacy caches use the decoded previews for images and audio. Templates contain Workshop overrides only. A preset from an earlier build can be imported if its asset keys and media types still match. The editor checks dimensions, audio format and movie timing before applying the selected entries.
 
 The editor now accepts RGB frames with padded rows. T_EVENT_010_090 (1320 × 600) can have 3,984 bytes per row for 3,960 bytes of RGB pixels. The preview copies only the visible pixels and keeps the original dimensions. Run `python -m unittest -v` to exercise the padded, tightly packed and odd-width cases.
 
 ## Use it
 
 1. Close the game. To use the existing Senko mod, start it once from the launcher and complete its usual first-run setup.
-2. Open **Custom assets**. The first scan reads a clean copy of the game packages into a cache beside the distribution. Keep several GB free. The workshop indexes 1,037 image assets, 890 sound assets and 85 videos for this build.
+2. Open **Custom assets**. The first scan reads a clean copy of the game packages into a cache beside the distribution. Keep several GB free. On the reference build this gives 1,037 images, 890 sounds and 85 videos. The scan shows elapsed time, progress by stage and transfer or file counts. Cancel closes the scan without activating partial results.
 3. Search by the game path or file name. **Export original** saves PNG, WAV or the original MP4. It always reads the stock files.
 4. **Replace asset** opens a file picker. The editor converts the input, decodes it, builds the independent overlay and checks the repacked bytes. A failed conversion leaves the active patch in place. Switch between **Original** and **Custom** to compare.
 5. Filter **Replaced** to see installed changes. **Restore** removes one change. **Restore all originals** removes the entire Workshop layer. The main Senko mod may still override a restored item. Use the launcher's normal Play button to start Steam.
 6. Remove custom replacements before disabling the entire Senko mod. Close the game before every write. Keep the editor, the launcher and their cache on the same drive if possible.
 
-Opening a different Steam build blocks writing. After an update, the editor can move a recognized previous layer outside Paks, including if the normal catalogue cannot be read. A local backup is retained in Content. If a power cut interrupted a commit, inspect Content/.senko-open-write and its previous folder before removing the lock. Never discard an unverified backup.
+## Steam updates
+
+Let Steam finish updating first. Launch Workshop again after any change to the installation. On a Steam library path the editor checks the app ID, install folder, build and update state. The five game packages determine which cache to use. A new Steam label alone can reuse the existing index. New package contents get a separate cache and a fresh scan of assets and movie timelines.
+
+Workshop supports compatible changes to the current PGST package layout. It verifies the container version, mount point, package table and movie index. A different layout, an interrupted download or additional game packages in the root can block editing. A matching format does not guarantee that every future game update will work.
+
+Save a .senkomod before changing folders and keep the previous Cache and Templates directories. When Workshop detects an earlier layer, it offers to rebuild compatible edits using the original cached media. A successful rebuild saves the old layer outside Paks. If a file has changed format or a cache is missing, you can move the verified layer to a backup and import your saved preset. This recovery option is also available when the new catalogue cannot be read. It stays disabled while Steam updates the installation.
+
+The launcher verifies the Workshop layer against the local game packages before starting the game. A new layer includes a workshop.check record with hashes of the original packages, the three replacement files and their manifest. Legacy layers require the reference packages. The bundled Senko mod has separate compatibility checks and stays suspended on an unknown executable or game packages. A matching Workshop layer can still run independently.
+
+If a power cut interrupted a commit, inspect Content/.senko-open-write and its previous folder before removing the lock. Keep the previous layer while investigating.
 
 ## Media rules
 
 - PNG, TGA, JPG, WebP, BMP or TIFF → the original texture canvas, format and mip levels. Keep alpha. Texture arrays are vertical sheets in their original order and dimensions. PNG is an 8-bit view of HDR/float data. Normals, post-process lookup tables and packed channels need suitable source art.
 - WAV, FLAC, MP3, OGG, Opus, M4A or AAC → the original Bink Audio sample count, channels and sample rate. Short audio is padded and long audio is cut. Choose a full-length file for a loop.
 - MP4, MOV, WebM, MKV or AVI → H.264 Main with the stock frame count, rate, dimensions, time base and audio layout. Timing is fitted to the original slot. A silent replacement keeps the original soundtrack if present. A source with green-screen footage needs a compatible matte. Original media is never re-encoded on export except for decoding the game textures and audio.
-- This is a build-specific editor. It handles game media, excluding engine/editor content, code, meshes and arbitrary packages. No online services are required for editing.
+- Workshop handles game media. Engine and editor content, code, meshes and arbitrary packages are outside its scope. No online services are required for editing.
 
 ## Run from source
 
@@ -46,7 +56,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe main.py --lang 1
 ```
 
-The game argument is optional. A directory picker is shown when it is absent. Use --lang 0 for Russian. All other languages currently use English inside Workshop. The native menu keeps the previous 15 languages. The cache path can be set via --cache or SENKO_CACHE. Use one Workshop instance per installation.
+The game argument is optional. A directory picker is shown when it is absent. Use --lang 0 for Russian. All other languages currently use English inside Workshop. The native menu keeps the previous 15 languages. The cache path can be set via --cache or SENKO_CACHE. Only one Workshop window runs per Windows session. Launching it again signals the open window. A separate operating system lock prevents concurrent writers from building the same index.
 
 ### Local inputs
 

@@ -6,7 +6,8 @@ from PIL import Image
 import library as lib
 import media as md
 from media import require
-from library import EXT,BUILD,digest
+from library import EXT,digest
+from catalogue import valid_build
 
 MAGIC='senko.workshop'
 REV=1
@@ -90,7 +91,7 @@ def save_mod(db,keys,title,author,dst,progress,cancel=None):
         dst=unique(folder,file_stem(title),SUFFIX)
     dst=check_target(db,dst)
     require(dst.suffix.lower()==SUFFIX,'Select a .senkomod file.')
-    manifest={'format':MAGIC,'version':REV,'game':md.GAME,'build':BUILD,'title':title,'author':author,
+    manifest={'format':MAGIC,'version':REV,'game':md.GAME,'build':db.build_id,'title':title,'author':author,
               'created':datetime.now().astimezone().isoformat(timespec='seconds'),'items':[]}
     with tempfile.TemporaryDirectory(dir=dst.parent) as tmp:
         stage=Path(tmp)/'template.senkomod'
@@ -141,7 +142,9 @@ def manifest_of(db,z):
     obj=json.loads(z.read('manifest.json').decode('utf-8'),object_pairs_hook=unique_fields)
     require(isinstance(obj,dict) and obj.get('format')==MAGIC and type(obj.get('version')) is int
             and obj['version']==REV and obj.get('game')==md.GAME,'Invalid .senkomod file.')
-    require(obj.get('build')==BUILD,'Different Steam build. Required build '+BUILD+'.')
+    # The build is provenance. Every selected ID, kind, checksum and media format
+    # must match the installed catalogue before making a new patch.
+    require(valid_build(obj.get('build')) or obj.get('build')=='local','Invalid build identifier.')
     safe_text(obj.get('title'),72);safe_text(obj.get('author'),54,True)
     require(isinstance(obj.get('items'),list) and len(obj['items'])==len(entries)-1,'Invalid template list.')
     for row in obj['items']:
@@ -261,3 +264,33 @@ def undo_mod(db,progress):
         require(isinstance(old,dict) and all(k in db.assets and re.fullmatch('[a-f0-9]{64}',v['id']) for k,v in old.items()),'Invalid restore point.')
         return old
     return db.change(progress=progress,batch=undo)
+
+def migrate_layer(db,progress):
+    """Repack from portable media for this catalogue. Never reuse stale UE chunks."""
+    pending=db.pending_layer
+    require(pending and pending.get('items') and not db.active_map,'No previous replacements to rebuild.')
+    original=lib.cat.profile(lib.read(lib.PROFILE))
+    previous=pending.get('profile',original)
+    require(isinstance(previous,str) and re.fullmatch('[0-9a-f]{64}',previous),'Invalid cache profile.')
+    folder=db.cache_base/(lib.BUILD if previous==original else 'profile-'+previous)/'edits'
+    lib.plain(folder.parent);lib.plain(folder)
+    def assemble(items):
+        n=len(pending['items'])
+        for i,(k,row) in enumerate(pending['items'].items()):
+            require(k in db.assets and isinstance(row,dict) and isinstance(row.get('id'),str)
+                    and re.fullmatch('[0-9a-f]{64}',row['id']),'Missing or incompatible replacement.')
+            a=db.assets[k]
+            progress(7+int(46*i/n),f'{i+1} / {n}   ·   '+a['name'])
+            source=folder/row['id'];lib.plain(source)
+            lib.plain(source/'checks.json')
+            checks=lib.read(source/'checks.json')
+            ext=EXT[a['kind']]
+            name='portable'+ext if 'portable'+ext in checks else 'view'+ext
+            p=source/name;lib.plain(p)
+            require(p.is_file() and digest(p)==checks.get(name),'Replacement cache changed. Import the original preset.')
+            check_media(a,p)
+            entry=db.convert(a,p,lambda *_:None,ready=True)
+            entry['name']=row.get('name',p.name)
+            items[k]=entry
+        return items
+    return db.change(progress=progress,batch=assemble,migration=pending)

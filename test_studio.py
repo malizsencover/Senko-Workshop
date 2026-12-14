@@ -45,6 +45,24 @@ class SharingTests(unittest.TestCase):
         self.assertEqual(lib.digest(self.path),lib.digest(studio.copy_mod(self.db,self.path)))
     def test_extraneous_file(self):self.reject(lambda m,f:f.update({'../unexpected.txt':b'unexpected'}))
     def test_build_mismatch(self):self.reject(lambda m,f:m.update(build='other'))
+    def test_valid_preset_from_another_build(self):
+        self.fixture(lambda m,f:m.update(build='30001234'))
+        info=studio.inspect_mod(self.db,self.path)
+        self.assertEqual(info['build'],'30001234')
+        with zipfile.ZipFile(self.path) as z:
+            local=studio.extract_checked(z,info['items'][0],self.root)
+            studio.check_media(self.db.assets[self.k],local)
+            with self.assertRaises(ValueError):
+                studio.check_media(dict(self.db.assets[self.k],w=12),local)
+    def test_mismatched_build_does_not_bypass_asset_checks(self):
+        def mutate(m,f):
+            m['build']='30001234'
+            m['items'][0]['kind']='Audio'
+        self.reject(mutate)
+    def test_preset_export_records_current_build(self):
+        self.db.build_id='30000200'
+        path=studio.save_mod(self.db,[self.k],'New','S',self.root/'New.senkomod',self.progress)
+        self.assertEqual(studio.inspect_mod(self.db,path)['build'],self.db.build_id)
     def test_incorrect_size(self):self.reject(lambda m,f:m['items'][0].update(size=3))
     def test_unrecognized_key(self):self.reject(lambda m,f:m['items'][0].update(key='0'*24))
     def test_unrecognized_format(self):self.reject(lambda m,f:m.update(version=2))
