@@ -1,6 +1,10 @@
 # Senko · Asset Workshop
 Windows · **1.5.0 beta** · PGST on Steam · Reference build **27263398**
 
+**[Download the Windows launcher + Workshop](https://github.com/malizsencover/Senko-Workshop/releases/download/v1.5.0-beta/Senko-1.5.0-beta-Win64.zip)** · [Release notes and SHA-256](https://github.com/malizsencover/Senko-Workshop/releases/tag/v1.5.0-beta) · [Community mods on Discord](https://discord.gg/FrSn6JyWqe)
+
+**Playing for the first time?** Install Pukey Goddess Shot Trick on Steam and close it. Extract the entire Win64 ZIP to a fresh folder. Keep `Workshop` beside `SenkoLauncher.exe`. Run the launcher and hit **Play** for Senko, or **Custom assets** to try a community mod. GitHub's **Code → Download ZIP** contains the source files only.
+
 Senko Workshop lets players preview, export and replace images, sounds and movies from a local Steam installation. They can share selected changes as a single .senkomod preset and undo the last import. This repository contains the editor, the Windows launcher source, build instructions and tests. Game content, Senko artwork, voices, recordings and native media tools stay separate.
 
 Start with [the verification guide](VERIFY.md) to run the tests without a game installation. See [local inputs](#local-inputs) for the separate files required to work with real assets or build the branded launcher.
@@ -60,7 +64,7 @@ The game argument is optional. A directory picker is shown when it is absent. Us
 
 ### Local inputs
 
-Set SENKO_TOOLS to a directory of trusted local executables or use tools alongside main.py. Use retoc.exe with its UE 5.6 compatible Oodle dependency oo2core_9_win64.dll, repak.exe with V11 support, an FFmpeg build with libx264 and AAC, vgmstream-cli.exe with its runtime libraries and a local binka.dll exporting prism_encode_binka. The encoder entry signature and arguments are in media.py. The tools directory in the private beta is a working local example. Check the redistribution terms of each native dependency before shipping binaries.
+Set SENKO_TOOLS to a directory of trusted local executables or use tools alongside main.py. Use retoc.exe with its UE 5.6 compatible Oodle dependency oo2core_9_win64.dll, repak.exe with V11 support, an FFmpeg build with libx264 and AAC, vgmstream-cli.exe with its runtime libraries and a local binka.dll exporting prism_encode_binka. The encoder entry signature and arguments are in media.py. The Workshop/tools directory in the Windows package is a working local example. Check the redistribution terms of each native dependency before shipping binaries.
 
 The GUI accepts an optional skin folder containing evening.png, fox.ico and the local fonts. Without branded artwork the Python editor falls back to a plain wordmark. Run build-workshop.cmd using the virtual environment. For the integrated build place the resulting SenkoWorkshop directory at Workshop beside SenkoLauncher.exe. Copy tools and optional skin into Workshop. To build the native front end use VS 2022 x64 Build Tools with the Windows SDK. In native run python prepare_native.py with a local Senko 1.3.7.1 build-input directory containing assets and Payload, then run build-msvc.cmd. Its resource script embeds the separately supplied media. The Python editor can run independently without that payload.
 
