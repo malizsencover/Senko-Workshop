@@ -1,0 +1,2 @@
+enum Word { W_steam,W_id,W_name,W_language,W_play,W_settings,W_about,W_author,W_found,W_missing,W_noSteam,W_store,W_search,W_select,W_folder,W_restore,W_enabled,W_disabled,W_first,W_note1,W_note2,W_verify,W_wait,W_quit,W_enable,W_mismatch,W_repair,W_original,W_error,W_cancel,W_working,W_backup,W_only,W_running,W_auto,W_exit,W_help ,NWords };
+constexpr const char* steamLang[]={"russian","english","brazilian","french","german","italian","japanese","koreana","latam","polish","schinese","spanish","tchinese","thai","turkish"};
