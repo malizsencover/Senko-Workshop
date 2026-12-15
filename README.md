@@ -68,6 +68,13 @@ Set SENKO_TOOLS to a directory of trusted local executables or use tools alongsi
 
 The GUI accepts an optional skin folder containing evening.png, fox.ico and the local fonts. Without branded artwork the Python editor falls back to a plain wordmark. Run build-workshop.cmd using the virtual environment. For the integrated build place the resulting SenkoWorkshop directory at Workshop beside SenkoLauncher.exe. Copy tools and optional skin into Workshop. To build the native front end use VS 2022 x64 Build Tools with the Windows SDK. In native run python prepare_native.py with a local Senko 1.3.7.1 build-input directory containing assets and Payload, then run build-msvc.cmd. Its resource script embeds the separately supplied media. The Python editor can run independently without that payload.
 
+## Contributors
+
+- [malizsencover](https://github.com/malizsencover) created Senko Workshop and maintains the project and its community releases.
+- **ChatGPT (OpenAI)** contributed through Codex, helping write launcher and editor code, reproduce bugs and build regression tests.
+
+Senko Workshop is an independent fan project. OpenAI has no official role in its releases.
+
 ## Source scope
 
 The MIT license covers the project's own code. See [LICENSE](LICENSE) and [THIRD_PARTY.md](THIRD_PARTY.md) for scope and exceptions. Keep private build inputs and generated files out of source control.
