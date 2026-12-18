@@ -10,3 +10,5 @@
 219 RCDATA "Payload/SenkoNames_P.pak"
 220 RCDATA "Payload/SenkoNames_P.ucas"
 221 RCDATA "Payload/SenkoNames_P.utoc"
+222 RCDATA "Payload/Classic/SenkoNames_P.ucas"
+223 RCDATA "Payload/Classic/SenkoNames_P.utoc"

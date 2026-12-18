@@ -82,9 +82,9 @@ class SharingTests(unittest.TestCase):
         self.assertTrue(studio.can_undo(db))
         self.enterContext(patch.object(lib,'idle'))
         self.enterContext(patch.object(db,'check'))
-        self.enterContext(patch.object(db,'current',side_effect=lambda:db.active_map.copy()))
+        self.enterContext(patch.object(db,'installed',side_effect=lambda:(db.active_map.copy(),db.character_name)))
         self.enterContext(patch.object(db,'convert',return_value=dict(id='b'*64)))
-        def build(items,work,progress):
+        def build(items,work,progress,*,character_name=None):
             stage=work/'new'
             stage.mkdir()
             (stage/'proof').write_text(items[self.k]['id'][0])

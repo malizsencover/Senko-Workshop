@@ -140,6 +140,7 @@ Path selectFolder(HWND owner) {
 }
 #include "fam.hpp"
 #include "compat.hpp"
+#include "writer.hpp"
 
 enum Task { Scan, Manual, Check, Apply, Restore, ToggleVoice, ToggleTextures };
 struct Result {
@@ -152,11 +153,19 @@ struct Result {
     Notice notice = Verified;
     bool original=false;
     bool customMismatch=false;
+    bool inspected=false;
+    bool wantsSteam() const {
+        // The verified custom layer is independently playable, including when
+        // the bundled layers have never been installed.
+        return task==Check && success && !busy && !customMismatch &&
+            notice!=Updating && notice!=Conflict && (original || (state==On && notice!=StockOnly));
+    }
     bool texturesActive = false;
     bool scenesActive = false;
     void status(const Installation &installed) {
+        inspected = true;
         state = installed.state;
-        scenesActive = installed.groups[ScenesPatch] == Complete && installed.groups[NamesPatch] == Complete;
+        scenesActive = installed.groups[ScenesPatch] == Complete;
         texturesActive = installed.groups[FamPatch] == Complete;
     }
 };
@@ -164,12 +173,14 @@ struct Result {
 Result work(Task t, Game previous, Path pick, Session proof, bool voice, bool textures) {
     Result r{t, {}};
     try {
+        PackageWriter writer;
         const auto roots = homes();
         if (t == Scan || t == Manual) {
             r.g = locate(roots, pick);
             if (!r.g.found() && t == Scan && !pick.empty()) r.g = locate(roots);
             if (t == Manual && !r.g.found()) return r;
             if (r.g.found()) {
+                if (!writer) {r.notice=Conflict;r.success=true;return r;}
                 r.notice=checkRelease(r.g);
                 if(r.notice!=Updating) {
                     Installation onDisk(r.g);
@@ -189,12 +200,15 @@ Result work(Task t, Game previous, Path pick, Session proof, bool voice, bool te
         r.notice=checkRelease(r.g);
         auto stay=[&](){return stableManifest(r.g) && !live(r.g).busy();};
         auto stop=[&](Notice reason){r.notice=reason;r.success=true;return r;};
+        if(!writer)return stop(Conflict);
         if(r.notice==Updating || r.notice==Conflict)return stop(r.notice);
         if(!stay())return stop(Updating);
         // The independent workshop layer must never appear in a vanilla launch.
         const auto custom=contentDir(r.g)/L"Paks"/L"SenkoCustom";
         if(existsAt(contentDir(r.g)/L".senko-open-write"))return stop(Conflict);
-        if(existsAt(custom) && (t==Restore || !workshopMatches(r.g))){
+        if(existsAt(contentDir(r.g)/L"Paks"/L"SenkoReel137"))return stop(Conflict);
+        bool customName=false;
+        if(existsAt(custom) && (t==Restore || !workshopMatches(r.g,&customName))){
             r.customMismatch=t==Check;
             return stop(Conflict);
         }
@@ -202,6 +216,7 @@ Result work(Task t, Game previous, Path pick, Session proof, bool voice, bool te
             if(t!=Check)return stop(StockOnly);
             if(!moveManaged(r.g,true,stay))return stop(stay()?Conflict:Updating);
             r.state=Off;
+            r.inspected=true;
             r.original=true;
             r.success=true;
             return r;
@@ -235,7 +250,9 @@ Result work(Task t, Game previous, Path pick, Session proof, bool voice, bool te
 
         PatchTransaction transaction(r.g);
         if (!toggle) transaction.prepare(ScenesPatch, before.groups[ScenesPatch], !restore);
-        if (t != ToggleVoice) transaction.prepare(NamesPatch, before.groups[NamesPatch], !restore);
+        // Never leave the old, crash-prone script package mounted even when only voice was toggled.
+        const bool useNames=!restore && !r.g.textVariant && !customName;
+        transaction.prepare(NamesPatch, before.groups[NamesPatch], useNames);
         if (t != ToggleTextures) transaction.prepare(VoicePatch, before.groups[VoicePatch], !restore && voice);
         if (t != ToggleVoice) {
             transaction.prepare(MouthPatch, before.groups[MouthPatch], false);
@@ -252,7 +269,7 @@ Result work(Task t, Game previous, Path pick, Session proof, bool voice, bool te
         const Installation after(r.g);
         if (after.state == Incompatible && !restore) return r;
         if (!toggle && after.groups[ScenesPatch] != (restore ? Missing : Complete)) return r;
-        if (t != ToggleVoice && after.groups[NamesPatch] != (!restore ? Complete : Missing)) return r;
+        if (after.groups[NamesPatch] != (useNames ? Complete : Missing)) return r;
         if (t != ToggleTextures && after.groups[VoicePatch] != (!restore && voice ? Complete : Missing))
             return r;
         if (t != ToggleVoice && (after.groups[MouthPatch] != Missing ||
@@ -264,7 +281,7 @@ Result work(Task t, Game previous, Path pick, Session proof, bool voice, bool te
         if(!stableManifest(r.g))return stop(Updating);
         transaction.committed = true;
         r.status(after);
-        if (restore && r.state == Recover) r.state = baseOK(r.g) ? Off : Incompatible;
+        if (restore && r.state == Recover) r.state = (r.g.textVariant || baseOK(r.g)) ? Off : Incompatible;
         r.success = true;
     } catch (...) {
         r.success = false;
@@ -371,6 +388,8 @@ struct App {
         return (INT_PTR)ShellExecuteW(window, L"open", target, nullptr, nullptr, SW_SHOWNORMAL) > 32;
     }
     void run(bool testing) {
+        PackageWriter writer;
+        if (!writer) {ui.notice=Conflict;page(Home);return;}
         auto current = locate(homes(), game.root);
         if (!game.found() || !current.found() || !equalPath(current.root, game.root) ||
             !equalPath(current.steam, game.steam)) {
@@ -414,13 +433,16 @@ struct App {
                 return;
             }
             if (r.g.found() || (r.task == Scan && r.success)) {
+                const bool changed=!game.found() || !r.g.found() || !equalPath(game.root,r.g.root);
                 game = r.g;
                 ui.hasSteam = !game.steam.empty();
                 ui.installed = game.found();
-                ui.state = r.state;
                 ui.notice=r.notice;
-                ui.scenesActive = r.scenesActive;
-                ui.texturesActive = r.texturesActive;
+                if (r.inspected || changed) {
+                    ui.state = r.state;
+                    ui.scenesActive = r.scenesActive;
+                    ui.texturesActive = r.texturesActive;
+                }
                 lang();
             }
             if (!r.success) {
@@ -441,6 +463,10 @@ struct App {
                 page(Home);
                 return;
             }
+            if (r.wantsSteam()) {
+                run(false);
+                return;
+            }
             if (r.notice==Updating || r.notice==Conflict || r.notice==StockOnly) {
                 session.clear();
                 page(Home);
@@ -449,7 +475,6 @@ struct App {
                         L"Открой «Свои ассеты» и проверь замены после обновления игры." :
                         L"Open Custom assets to review your replacements after the game update.",
                         L"Senko Workshop",MB_OK|MB_ICONINFORMATION);
-                if(r.original && r.task==Check)run(false);
                 return;
             }
             if (r.task == ToggleVoice || r.task == ToggleTextures) {
@@ -473,9 +498,7 @@ struct App {
                 run(false);
                 return;
             }
-            if (r.state == On)
-                run(false);
-            else if (r.state == Off)
+            if (r.state == Off)
                 page(session.mayInstall(live(game)) ? Confirm : First);
             else
                 page(Unsupported);
@@ -797,7 +820,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                     ? L"Уже открыта другая копия лаунчера. Закройте её и снова запустите эту версию.\n\n"
                     : L"Another copy of the launcher is running. Close that window and start this version again.\n\n")
                     + previousTitle + L"\n" + imagePath(owner).wstring();
-                MessageBoxW(nullptr, msg.c_str(), L"Senko Mod 1.5.0 beta", MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
+                MessageBoxW(nullptr, msg.c_str(), L"Senko Mod 1.5.1 beta", MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
             } else {
                 ShowWindow(prev, SW_RESTORE);
                 SetForegroundWindow(prev);
@@ -829,7 +852,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
         double scale = std::max(.25, std::min({dpi, (ww - 16.) / W, (hh - 16.) / H}));
         int width = int(W * scale), height = int(H * scale);
         HWND win =
-            CreateWindowExW(WS_EX_APPWINDOW, ClassName, L"Senko Mod 1.5.0 beta  |  @malizsencover",
+            CreateWindowExW(WS_EX_APPWINDOW, ClassName, L"Senko Mod 1.5.1 beta  |  @malizsencover",
                             WS_POPUP | WS_MINIMIZEBOX | WS_SYSMENU, desk.left + (ww - width) / 2,
                             desk.top + (hh - height) / 2, width, height, nullptr, nullptr, instance, nullptr);
         if (!win) throw 2;

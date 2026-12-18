@@ -1,7 +1,7 @@
 # Senko · Asset Workshop
-Windows · **1.5.0 beta** · PGST on Steam · Reference build **27263398**
+Windows · **1.5.1 beta** · PGST on Steam · Builds **27430232** and **27263398**
 
-**[Download the Windows launcher + Workshop](https://github.com/malizsencover/Senko-Workshop/releases/download/v1.5.0-beta/Senko-1.5.0-beta-Win64.zip)** · [Release notes and SHA-256](https://github.com/malizsencover/Senko-Workshop/releases/tag/v1.5.0-beta) · [Community mods on Discord](https://discord.gg/FrSn6JyWqe)
+**[Windows releases](https://github.com/malizsencover/Senko-Workshop/releases)** · [Community mods on Discord](https://discord.gg/FrSn6JyWqe)
 
 **Playing for the first time?** Install Pukey Goddess Shot Trick on Steam and close it. Extract the entire Win64 ZIP to a fresh folder. Keep `Workshop` beside `SenkoLauncher.exe`. Run the launcher and hit **Play** for Senko, or **Custom assets** to try a community mod. GitHub's **Code → Download ZIP** contains the source files only.
 
@@ -9,7 +9,17 @@ Senko Workshop lets players preview, export and replace images, sounds and movie
 
 Start with [the verification guide](VERIFY.md) to run the tests without a game installation. See [local inputs](#local-inputs) for the separate files required to work with real assets or build the branded launcher.
 
-The 1.5.0 beta includes the golden-key scene fix from 1.3.7.1. The launcher updates older known Senko script layers on Play and keeps Workshop imports separate. Run `python prepare_native.py --check` in the native folder to verify all twelve payload files before compiling.
+For PGST 1.0.2 use **1.5.1 beta** or newer. Start through the updated launcher at least once. Play refreshes the older Senko name package and removes ten incompatible cutscene overrides that could crash the game at the bar. The new package retains the Traditional Chinese corrections from the game update. The artwork, voices and animations are unchanged.
+
+## Character name
+
+1. Close PGST, then open **Custom assets → Character name**. Enter up to 16 characters. The board on the left previews the spelling. Short names are easier to read in the game.
+2. Click **Apply** and then **Play** in the launcher. The same spelling appears on the scoreboard and in the supported dialogue, descriptions and credits across 15 languages. The game fonts determine which characters display. Recordings and lettering baked into images or movies stay as they are.
+3. To remove just this edit, choose **Use default → Apply** and click **Play** again. This restores Senko when the bundled mod is on, or the original character when using Workshop alone.
+
+Choose **Templates → Create from edits…** to share just the name or a combination of the name and selected media. A checked name produces a version 2 preset for Workshop 1.5.1 or newer. The only new field is a plain UTF-8 `character_name` in the manifest. The recipient's Workshop builds the text overrides locally. A name-only preset contains one manifest and no media. Uncheck the name to export a version 1 media preset for older editors.
+
+When importing, a name that would replace a previous custom name starts unchecked. Tick it to overwrite the current value. **Undo last template** restores both the previous name and the previous media. A later manual edit can make undo unavailable. If game text changes to an unsupported format, the editor preserves your existing layer.
 
 ## Sharing and batch export
 
@@ -38,7 +48,7 @@ Workshop supports compatible changes to the current PGST package layout. It veri
 
 Save a .senkomod before changing folders and keep the previous Cache and Templates directories. When Workshop detects an earlier layer, it offers to rebuild compatible edits using the original cached media. A successful rebuild saves the old layer outside Paks. If a file has changed format or a cache is missing, you can move the verified layer to a backup and import your saved preset. This recovery option is also available when the new catalogue cannot be read. It stays disabled while Steam updates the installation.
 
-The launcher verifies the Workshop layer against the local game packages before starting the game. A new layer includes a workshop.check record with hashes of the original packages, the three replacement files and their manifest. Legacy layers require the reference packages. The bundled Senko mod has separate compatibility checks and stays suspended on an unknown executable or game packages. A matching Workshop layer can still run independently.
+The launcher verifies the Workshop layer against the local game packages before starting the game. A new layer includes a workshop.check record with hashes of the original packages, the three replacement files and their manifest. Older layers without a verification record must be rebuilt before use. The launcher checks the named layer before removing its bundled name override. It reinstalls the appropriate bundled translation on the next Play after a reset. The bundled Senko mod has separate compatibility checks and stays suspended on an unknown executable or game packages. A matching Workshop layer can still run independently.
 
 If a power cut interrupted a commit, inspect Content/.senko-open-write and its previous folder before removing the lock. Keep the previous layer while investigating.
 
@@ -66,11 +76,12 @@ The game argument is optional. A directory picker is shown when it is absent. Us
 
 Set SENKO_TOOLS to a directory of trusted local executables or use tools alongside main.py. Use retoc.exe with its UE 5.6 compatible Oodle dependency oo2core_9_win64.dll, repak.exe with V11 support, an FFmpeg build with libx264 and AAC, vgmstream-cli.exe with its runtime libraries and a local binka.dll exporting prism_encode_binka. The encoder entry signature and arguments are in media.py. The Workshop/tools directory in the Windows package is a working local example. Check the redistribution terms of each native dependency before shipping binaries.
 
-The GUI accepts an optional skin folder containing evening.png, fox.ico and the local fonts. Without branded artwork the Python editor falls back to a plain wordmark. Run build-workshop.cmd using the virtual environment. For the integrated build place the resulting SenkoWorkshop directory at Workshop beside SenkoLauncher.exe. Copy tools and optional skin into Workshop. To build the native front end use VS 2022 x64 Build Tools with the Windows SDK. In native run python prepare_native.py with a local Senko 1.3.7.1 build-input directory containing assets and Payload, then run build-msvc.cmd. Its resource script embeds the separately supplied media. The Python editor can run independently without that payload.
+The GUI accepts an optional skin folder containing evening.png, fox.ico and the local fonts. Without branded artwork the Python editor falls back to a plain wordmark. Run build-workshop.cmd using the virtual environment. For the integrated build place the resulting SenkoWorkshop directory at Workshop beside SenkoLauncher.exe. Copy tools and optional skin into Workshop. To build the native front end use VS 2022 x64 Build Tools with the Windows SDK. In native run python prepare_native.py with a local 1.5.1 build-input directory containing assets and Payload, including Payload/Classic. Check the 14 private payload files with `python prepare_native.py --check`, then run build-msvc.cmd. Its resource script embeds the separately supplied media. The Python editor can run independently without that payload.
 
 ## Contributors
 
 - [malizsencover](https://github.com/malizsencover) created Senko Workshop and maintains the project and its community releases.
+- **Hatsune Mikão** traced the PGST 1.0.2 bar crash to ten outdated cutscene overrides and tested the fix.
 - **ChatGPT (OpenAI)** contributed through Codex, helping write launcher and editor code, reproduce bugs and build regression tests.
 
 Senko Workshop is an independent fan project. OpenAI has no official role in its releases.

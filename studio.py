@@ -1,9 +1,10 @@
-"""Workspace exports and portable, media-only .senkomod presets."""
+"""Portable .senkomod presets. Only media and an optional plain name travel."""
 import json, os, hashlib, struct, shutil, re, tempfile, uuid, zipfile, wave, threading
 from pathlib import Path
 from datetime import datetime
 from PIL import Image
 import library as lib
+import character
 import media as md
 from media import require
 from library import EXT,digest
@@ -11,6 +12,7 @@ from catalogue import valid_build
 
 MAGIC='senko.workshop'
 REV=1
+NAMED_REV=2
 SUFFIX='.senkomod'
 MAX_TOTAL=16*1024**3
 MAX_JSON=2*1024**2
@@ -38,9 +40,9 @@ def unique(folder,stem,ext=''):
     while dest.exists():
         i+=1;dest=folder/(stem+' ('+str(i)+')'+ext)
     return dest
-def keys_for(db,keys):
+def keys_for(db,keys,*,allow_empty=False):
     keys=list(dict.fromkeys(keys))
-    require(keys and all(k in db.assets for k in keys),'Select at least one asset.')
+    require((keys or allow_empty) and all(k in db.assets for k in keys),'Select at least one asset.')
     return keys
 def export_many(db,keys,directory,progress,*,custom=False,cancel=None):
     """Publish a new directory only after all files have been copied. Preserve game subfolders."""
@@ -82,8 +84,10 @@ def portable(db,k):
     path=folder/name
     require(name in checks and digest(path)==checks[name],'Cached replacement unavailable. Import '+db.assets[k]['name']+' again.')
     return path
-def save_mod(db,keys,title,author,dst,progress,cancel=None):
-    keys=keys_for(db,keys)
+def save_mod(db,keys,title,author,dst,progress,cancel=None,*,include_name=True):
+    custom=db.character_name if include_name else None
+    if custom is not None:character.canonical(custom)
+    keys=keys_for(db,keys,allow_empty=custom is not None)
     require(all(k in db.active_map for k in keys),'Only installed replacements can be shared.')
     title=safe_text(title,72);author=safe_text(author,54,True)
     if dst is None:
@@ -93,6 +97,8 @@ def save_mod(db,keys,title,author,dst,progress,cancel=None):
     require(dst.suffix.lower()==SUFFIX,'Select a .senkomod file.')
     manifest={'format':MAGIC,'version':REV,'game':md.GAME,'build':db.build_id,'title':title,'author':author,
               'created':datetime.now().astimezone().isoformat(timespec='seconds'),'items':[]}
+    if custom is not None:
+        manifest.update(version=NAMED_REV,character_name=custom)
     with tempfile.TemporaryDirectory(dir=dst.parent) as tmp:
         stage=Path(tmp)/'template.senkomod'
         with zipfile.ZipFile(stage,'w',compression=zipfile.ZIP_STORED,allowZip64=True) as z:
@@ -133,7 +139,7 @@ def unique_fields(pairs):
 def manifest_of(db,z):
     entries=z.infolist()
     allowed={'manifest.json'}
-    require(2<=len(entries)<=len(db.assets)+1 and len(set(z.namelist()))==len(entries),'Duplicate or missing template entries.')
+    require(1<=len(entries)<=len(db.assets)+1 and len(set(z.namelist()))==len(entries),'Duplicate or missing template entries.')
     require(all(i.compress_type==zipfile.ZIP_STORED and i.file_size==i.compress_size and not i.flag_bits&1
                 and (i.external_attr>>16)&0o170000 in (0,0o100000) and i.filename==i.orig_filename
                 for i in entries),'Use a template exported by Senko Workshop.')
@@ -141,7 +147,11 @@ def manifest_of(db,z):
             and z.getinfo('manifest.json').file_size<=MAX_JSON,'Template too large or incomplete.')
     obj=json.loads(z.read('manifest.json').decode('utf-8'),object_pairs_hook=unique_fields)
     require(isinstance(obj,dict) and obj.get('format')==MAGIC and type(obj.get('version')) is int
-            and obj['version']==REV and obj.get('game')==md.GAME,'Invalid .senkomod file.')
+            and obj['version'] in (REV,NAMED_REV) and obj.get('game')==md.GAME,'Invalid .senkomod file.')
+    if obj['version']==NAMED_REV:
+        character.canonical(obj.get('character_name'))
+    else:
+        require('character_name' not in obj and len(entries)>1,'Invalid legacy template.')
     # The build is provenance. Every selected ID, kind, checksum and media format
     # must match the installed catalogue before making a new patch.
     require(valid_build(obj.get('build')) or obj.get('build')=='local','Invalid build identifier.')
@@ -231,12 +241,17 @@ def checkpoint(db):return db.cache/'before-template.json'
 def can_undo(db):
     try:
         state=lib.read(checkpoint(db))
-        return bool(state['game']==str(db.root) and state['after']==db.active_map and state['before']!=state['after'])
+        before=state['before'],state.get('before_name')
+        after=state['after'],state.get('after_name')
+        return state['game']==str(db.root) and after==(db.active_map,db.character_name) and before!=after
     except (OSError,ValueError,KeyError,TypeError):return False
-def apply_mod(db,path,expected,keys,progress,cancel=None):
-    chosen=set(keys_for(db,keys))
+def apply_mod(db,path,expected,keys,progress,cancel=None,*,include_name=None):
+    if include_name is None:include_name=db.character_name is None and 'character_name' in expected
+    incoming=character.canonical(expected.get('character_name')) if include_name else db.character_name
+    chosen=set(keys_for(db,keys,allow_empty=include_name))
     require(chosen.issubset({r['key'] for r in expected['items']}),'Selection changed. Open the template again.')
     prior=db.active_map.copy()
+    prior_name=db.character_name
     def assemble(items):
         with zipfile.ZipFile(path) as z,tempfile.TemporaryDirectory(dir=db.cache) as tmp:
             obj=manifest_of(db,z)
@@ -255,20 +270,25 @@ def apply_mod(db,path,expected,keys,progress,cancel=None):
         tick(cancel)
         return items
     def remember(items):
-        if items!=prior:lib.write(checkpoint(db),dict(game=str(db.root),before=prior,after=items))
-    return db.change(progress=progress,batch=assemble,before_commit=remember)
+        if (items,incoming)!=(prior,prior_name):
+            lib.write(checkpoint(db),dict(game=str(db.root),before=prior,after=items,
+                                         before_name=prior_name,after_name=incoming))
+    return db.change(progress=progress,batch=assemble,before_commit=remember,character_name=incoming)
 def undo_mod(db,progress):
+    require(can_undo(db),'The installed set has changed. Cannot undo this template.')
+    record=lib.read(checkpoint(db))
     def undo(items):
-        require(can_undo(db),'The installed set has changed. Cannot undo this template.')
-        old=lib.read(checkpoint(db))['before']
+        require(can_undo(db) and lib.read(checkpoint(db))==record,'The installed set has changed. Cannot undo this template.')
+        old=record['before']
         require(isinstance(old,dict) and all(k in db.assets and re.fullmatch('[a-f0-9]{64}',v['id']) for k,v in old.items()),'Invalid restore point.')
         return old
-    return db.change(progress=progress,batch=undo)
+    return db.change(progress=progress,batch=undo,character_name=record.get('before_name'))
 
 def migrate_layer(db,progress):
     """Repack from portable media for this catalogue. Never reuse stale UE chunks."""
     pending=db.pending_layer
-    require(pending and pending.get('items') and not db.active_map,'No previous replacements to rebuild.')
+    require(pending and (pending.get('items') or pending.get('character_name')) and not db.active_map
+            and db.character_name is None,'No previous replacements to rebuild.')
     original=lib.cat.profile(lib.read(lib.PROFILE))
     previous=pending.get('profile',original)
     require(isinstance(previous,str) and re.fullmatch('[0-9a-f]{64}',previous),'Invalid cache profile.')
@@ -293,4 +313,4 @@ def migrate_layer(db,progress):
             entry['name']=row.get('name',p.name)
             items[k]=entry
         return items
-    return db.change(progress=progress,batch=assemble,migration=pending)
+    return db.change(progress=progress,batch=assemble,migration=pending,character_name=pending.get('character_name'))

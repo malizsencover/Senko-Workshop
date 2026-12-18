@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QApplication,QWidget,QFrame,QVBoxLayout,QHBoxLayo
 from PySide6.QtMultimedia import QMediaPlayer,QAudioOutput,QVideoSink
 import numpy as np
 import library as lib
+import character
 import media as md
 
 RU=False
@@ -343,6 +344,115 @@ class Panel(QDialog):
         self.ok.setDefault(True)
         for b in self.findChildren(QPushButton):
             if b!=self.ok:b.setAutoDefault(False)
+class NameBoard(QWidget):
+    """A typesetting preview with the original board and dividers from this install."""
+    def __init__(self,db):
+        super().__init__()
+        self.setFixedSize(236,211)
+        self.text=''
+        self.setAccessibleName(t('Scoreboard preview','Пример табло'))
+        def texture(key):
+            try:
+                if key in db.assets and db.assets[key]['kind']=='Image':
+                    return QPixmap(str(db.preview(key)))
+            except (ValueError,KeyError,RuntimeError,OSError):
+                pass
+            return QPixmap()
+        self.board=texture('6e408dfddd37688700000001')
+        self.rule=texture('c9bc8cef8c25073600000001')
+        self.divider=texture('6163e2f1a618516f00000001')
+    def paintEvent(self,event):
+        p=QPainter(self)
+        p.setRenderHints(QPainter.TextAntialiasing|QPainter.SmoothPixmapTransform)
+        p.fillRect(self.rect(),QColor('#170b0e'))
+        face=self.rect().adjusted(11,12,-11,-12)
+        p.fillRect(face,QColor('#100b10'))
+        if not self.board.isNull() and self.board.size()==QSize(1024,1024):
+            for x in (1,224):
+                p.drawPixmap(QRect(x,1,11,209),self.board,QRect(873,10,76,353))
+            for y in (1,199):
+                p.drawPixmap(QRect(9,y,218,11),self.board,QRect(6,426,424,63))
+            p.drawPixmap(face,self.board,QRect(15,16,318,381))
+            p.fillRect(self.rect(),QColor(68,3,12,112))
+            p.fillRect(face,QColor(5,0,4,187))
+        p.setPen(QColor('#97635b'));p.drawRect(face)
+        if not self.divider.isNull():
+            p.drawPixmap(QRect(115,22,6,166),self.divider,self.divider.rect())
+        else:p.drawLine(118,21,118,189)
+        def draw(rect,value,size):
+            font=QFont('Georgia');font.setBold(True);font.setPixelSize(size)
+            p.setFont(font)
+            while size>11 and p.fontMetrics().horizontalAdvance(value)>rect.width():
+                size-=1;font.setPixelSize(size);p.setFont(font)
+            visible=p.fontMetrics().elidedText(value,Qt.ElideRight,rect.width())
+            p.setPen(QColor('#000000'));p.drawText(rect.translated(1,2),Qt.AlignCenter,visible)
+            p.setPen(QColor('#fff9ef'));p.drawText(rect,Qt.AlignCenter,visible)
+        for x,who,score,total in ((17,self.text,'6','48'),(124,t('YOU','ТЫ'),'2','24')):
+            draw(QRect(x,24,95,32),who,18)
+            draw(QRect(x,52,95,73),score,62)
+            if not self.rule.isNull():p.drawPixmap(QRect(x+8,125,80,10),self.rule,self.rule.rect())
+            else:p.drawLine(x+9,127,x+86,127)
+            draw(QRect(x,132,95,49),total,34)
+        p.end()
+
+class NamePanel(Panel):
+    def __init__(self,parent):
+        super().__init__(parent,t('CUSTOM ASSETS','СВОИ АССЕТЫ'),t('Character name','Имя персонажа'),688,424)
+        db=parent.db
+        self.before=db.character_name
+        self.default=(t('SENKO','Сенко') if (db.paks/'SenkoSceneMod').is_dir() else t('FEMME','Фамм'))
+        content=layout(None,gap=24);self.outer.addLayout(content,1)
+        left=layout(None,True,gap=3);content.addLayout(left)
+        left.addStretch()
+        self.preview=NameBoard(db);left.addWidget(self.preview)
+        note=label(t('Scoreboard preview','Пример табло'),'small')
+        note.setAlignment(Qt.AlignCenter);left.addWidget(note);left.addStretch()
+        right=layout(None,True,gap=8);content.addLayout(right,1)
+        right.addStretch()
+        title=layout(None);right.addLayout(title)
+        heading=label(t('Display name','Имя в игре'))
+        title.addWidget(heading);title.addStretch()
+        self.counter=label('','small');title.addWidget(self.counter)
+        self.edit=QLineEdit();heading.setBuddy(self.edit)
+        self.edit.setAccessibleName(heading.text())
+        self.edit.setPlaceholderText(t('Default','По умолчанию')+' · '+self.default)
+        self.edit.setClearButtonEnabled(True)
+        self.edit.setText(self.before or '')
+        right.addWidget(self.edit)
+        self.hint=caption('');self.hint.setMinimumHeight(55);right.addWidget(self.hint)
+        right.addWidget(line())
+        right.addWidget(caption(t('Press Play in the launcher to use the change. You can share it in Templates.',
+                                  'Нажми «Играть» в лаунчере, чтобы применить имя в игре. Его можно включить в шаблон.')))
+        right.addStretch()
+        self.finish(t('Apply','Применить'))
+        self.restore=button(t('Use default','По умолчанию'),self.edit.clear,'export')
+        self.restore.setAutoDefault(False);self.actions.insertWidget(0,self.restore)
+        self.edit.textChanged.connect(self.changed);self.changed()
+        self.edit.selectAll();self.edit.setFocus()
+    def changed(self,*args):
+        raw=self.edit.text().strip(' ')
+        self.restore.setEnabled(bool(self.edit.text()))
+        try:
+            self.value=character.clean(raw) if raw else None
+            message=t('Used on the scoreboard, in dialogue and in item descriptions in all 15 languages.',
+                      'Меняет имя на табло, в репликах и описаниях предметов на всех 15 языках.')
+            if self.value and len(self.value)>8:
+                message=t('Long names may not fit the in-game scoreboard. A shorter name is easier to read.',
+                          'Длинное имя может не поместиться на игровом табло. Попробуй сократить его.')
+            if not self.value and self.before:
+                message=t('Remove only the custom name. Your other edits will stay installed.',
+                          'Вернётся стандартное имя. Остальные замены сохранятся.')
+            valid=True
+        except ValueError:
+            self.value=None;valid=False
+            message=t(character.NAME_ERROR,'Введи от 1 до 16 букв или цифр. Можно использовать пробел, точку, апостроф, дефис и подчёркивание.')
+        self.preview.text=(self.value or self.default) if valid else '…'
+        self.preview.update()
+        self.counter.setText(f'{len(self.value or raw)} / {character.MAX_NAME}')
+        self.hint.setText(message)
+        self.hint.setStyleSheet('' if valid else 'color:#ff8b6a;')
+        self.ok.setEnabled(valid and self.value!=self.before)
+
 class BatchPanel(Panel):
     def __init__(self,parent):
         super().__init__(parent,'SENKO    /    PNG   WAV   MP4',t('Batch export','Пакетный экспорт'),564,470)
@@ -454,7 +564,7 @@ class TemplatePanel(Panel):
             self.saved=QListWidget();self.saved.currentItemChanged.connect(self.pick)
             self.saved.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff);sl.addWidget(self.saved,1)
             self.new=button(t('Create from edits…','Создать из замен…'),lambda:self.end('create'),'libraryKey')
-            self.new.setEnabled(bool(db.active_map));sl.addWidget(self.new)
+            self.new.setEnabled(bool(db.active_map or db.character_name));sl.addWidget(self.new)
             self.revert=button(t('Undo last template','Отменить шаблон'),lambda:self.end('undo'),'ghost')
             self.revert.setEnabled(studio.can_undo(db));sl.addWidget(self.revert)
         right=layout(None,True,gap=8);body.addLayout(right,1)
@@ -468,7 +578,16 @@ class TemplatePanel(Panel):
             self.author=label('','small');self.author.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Preferred)
             right.addWidget(self.title);right.addWidget(self.author)
         self.hint=caption('');right.addWidget(self.hint)
-        nav=layout(None,gap=5);right.addLayout(nav)
+        self.nameBoardSlot=QWidget()
+        self.nameBoardLayout=layout(self.nameBoardSlot)
+        self.nameBoardLayout.addStretch()
+        self.nameBoard=None
+        right.addWidget(self.nameBoardSlot,1)
+        self.nameCheck=QCheckBox()
+        self.nameCheck.setStyleSheet('QCheckBox {color:#ffca90;font-weight:bold;}')
+        self.nameCheck.toggled.connect(self.updateCount);right.addWidget(self.nameCheck)
+        self.incoming=None
+        self.nav=QWidget();nav=layout(self.nav,gap=5);right.addWidget(self.nav)
         self.find=QLineEdit();self.find.setPlaceholderText(t('Search assets…','Поиск по шаблону…'))
         self.find.textChanged.connect(self.filterRows);nav.addWidget(self.find,1)
         nav.addWidget(button(t('All','Все'),lambda:self.mark(True),'ghost'))
@@ -506,8 +625,19 @@ class TemplatePanel(Panel):
             self.hint.setText(t('Only checked replacements are included. Keep this template or export a single file to share.',
                                 'В шаблон попадут только отмеченные замены. Его можно сохранить в библиотеке или отправить одним файлом.'))
             pick=set(parent.selectedKeys())&set(db.active_map)
+            self.offerName(db.character_name)
             self.rows([dict(key=k,name=v['name']) for k,v in db.active_map.items()],pick if len(pick)>1 else set(db.active_map))
             self.title.setFocus()
+    def offerName(self,name):
+        self.incoming=name
+        self.nameCheck.setVisible(bool(name))
+        self.nameCheck.setChecked(bool(name and (self.create or not self.db.character_name)))
+        if not name:return
+        text=t('Character name','Имя персонажа')+'   ·   '+name
+        if not self.create and self.db.character_name:
+            text+=t('    (current · ','    (сейчас · ')+self.db.character_name+')'
+        self.nameCheck.setToolTip(text)
+        self.nameCheck.setText(self.nameCheck.fontMetrics().elidedText(text,Qt.ElideRight,540))
     def compare(self):
         item=self.tree.currentItem()
         if not item or item.isHidden() or not self.spec:return
@@ -526,16 +656,36 @@ class TemplatePanel(Panel):
             obj=self.spec;names=[r['key'] for r in obj['items']]
             fresh=set(names)-set(self.db.active_map)
             title=obj['title'];self.title.setToolTip(title);self.title.setText(self.title.fontMetrics().elidedText(title,Qt.ElideRight,500))
-            self.author.setText((obj['author'] or t('No author','Без автора'))+f"   /   Steam {obj['build']}   /   {self.path.stat().st_size/1048576:.2f} MB")
+            size=self.path.stat().st_size
+            size_label=(str(size)+t(' B',' Б') if size<1024 else
+                        f'{size/1024:.1f} KB' if size<1048576 else f'{size/1048576:.2f} MB')
+            self.author.setText((obj['author'] or t('No author','Без автора'))+f"   /   Steam {obj['build']}   /   {size_label}")
             self.hint.setText(t('Choose what to install. Existing replacements are unchecked by default. Other assets will stay as they are.',
                             'Отметь, что установить. Текущие замены по умолчанию пропущены. Остальные файлы останутся на месте.'))
+            self.offerName(obj.get('character_name'))
             self.rows(obj['items'],fresh)
             self.keep.setEnabled(self.path.parent.resolve()!=studio.templates(self.db).resolve())
         except Exception as ex:self.empty(str(ex))
     def empty(self,text):
         self.spec=None;self.path=None;self.title.setText(t('Your library','Твоя библиотека'));self.author.setText('')
+        self.offerName(None)
         self.hint.setText(text);self.keep.setEnabled(False);self.rows([],set())
     def rows(self,rows,pick):
+        name_only=bool(self.incoming and not rows)
+        self.nameBoardSlot.setVisible(name_only)
+        if name_only:
+            if self.nameBoard is None:
+                self.nameBoard=NameBoard(self.db)
+                self.nameBoardLayout.addWidget(self.nameBoard)
+                self.nameBoardLayout.addStretch()
+            self.nameBoard.text=self.incoming
+            self.nameBoard.update()
+        self.nav.setVisible(not name_only)
+        self.tree.setVisible(not name_only)
+        if not self.create:self.compareBtn.setVisible(not name_only)
+        if name_only:
+            self.hint.setText(t('Name only. Requires Senko Workshop 1.5.1 or newer.',
+                                'Только имя. Нужна версия Senko Workshop 1.5.1 или новее.'))
         self.tree.blockSignals(True);self.tree.clear();self.boxes.clear()
         for row in rows:
             k=row['key'];a=self.db.assets[k];conflict=k in self.db.active_map
@@ -548,6 +698,8 @@ class TemplatePanel(Panel):
             self.tree.addTopLevelItem(item);self.boxes[k]=item
         self.tree.blockSignals(False);self.filterRows(self.find.text());self.updateCount()
     def mark(self,value,fresh=False):
+        if self.incoming and (fresh or not self.find.text()):
+            self.nameCheck.setChecked(value and not (fresh and self.db.character_name is not None))
         self.tree.blockSignals(True)
         for k,item in self.boxes.items():
             if fresh or not item.isHidden():item.setCheckState(0,Qt.Checked if value and not (fresh and k in self.db.active_map) else Qt.Unchecked)
@@ -564,9 +716,11 @@ class TemplatePanel(Panel):
     def updateCount(self,*args):
         if not hasattr(self,'ok'):return
         self.keys=[k for k,it in self.boxes.items() if it.checkState(0)==Qt.Checked]
-        n=len(self.keys);conflicts=sum(k in self.db.active_map for k in self.keys)
+        self.include_name=bool(self.incoming and self.nameCheck.isChecked())
+        n=len(self.keys)+int(self.include_name)
+        conflicts=sum(k in self.db.active_map for k in self.keys)+int(self.include_name and bool(self.db.character_name))
         hidden=sum(self.boxes[k].isHidden() for k in self.keys)
-        count=t('Selected ','Выбрано ')+str(n)+' / '+str(len(self.boxes))
+        count=t('Selected ','Выбрано ')+str(n)+' / '+str(len(self.boxes)+int(bool(self.incoming)))
         if not self.create:count+=t('    ·    To overwrite ','    ·    Перезаписать ')+str(conflicts)
         if hidden:count+=t('    ·    Hidden ','    ·    Скрыто ')+str(hidden)
         self.total.setText(count)
@@ -580,7 +734,7 @@ class TemplatePanel(Panel):
 class Window(QWidget):
     def __init__(self,db):
         super().__init__();self.db=db;self.busy=False;self.k=None;self.worker=None;self.mode='All'
-        self.setAcceptDrops(True);self.setWindowTitle('Senko 1.5   /   '+t('Custom assets','Свои ассеты'))
+        self.setAcceptDrops(True);self.setWindowTitle('Senko 1.5.1   /   '+t('Custom assets','Свои ассеты'))
         self.resize(min(1400,self.screen().availableGeometry().width()-26),min(855,self.screen().availableGeometry().height()-54))
         typefaces();self.setObjectName('workshop');self.setStyleSheet(CSS)
         if (SKIN/'fox.ico').exists():self.setWindowIcon(QIcon(str(SKIN/'fox.ico')))
@@ -613,6 +767,9 @@ class Window(QWidget):
         self.mods=button(t('Templates','Шаблоны'),lambda:self.templatesDialog(),'libraryKey')
         self.mods.setToolTip(t('Create, open or share .senkomod files','Создать, открыть или передать .senkomod'))
         row.addWidget(self.batch,1);row.addWidget(self.mods,1)
+        self.nameButton=button(t('Character name','Имя персонажа'),self.nameDialog,'libraryKey')
+        self.nameButton.setEnabled(False)
+        left.insertWidget(left.count()-1,self.nameButton)
         self.list.itemSelectionChanged.connect(self.countSelection)
         self.shortcuts=[]
         for combo,fn in [('Ctrl+E',self.batchDialog),('Ctrl+O',self.templatesDialog),('Ctrl+F',self.search.setFocus)]:
@@ -708,6 +865,18 @@ class Window(QWidget):
         if not self.problem:
             try:self.complete(self.returned);return
             except Exception as e:self.problem=str(e)
+        if self.problem.startswith('Story episode is mounted'):
+            self.problem=t(self.problem,'Подключён сюжетный эпизод. Закрой игру, дождись отключения эпизода в лаунчере и повтори попытку.')
+        elif self.problem.startswith('Senko Launcher is changing'):
+            self.problem=t(self.problem,'Лаунчер меняет файлы игры. Повтори попытку через несколько секунд.')
+        elif self.problem==character.FORMAT_ERROR:
+            self.problem=t(self.problem,'Имя недоступно для этих файлов. Проверь версию PGST и кэш мастерской. Текущие замены сохранены.')
+        elif self.problem.startswith('Close the game before changing assets'):
+            self.problem=t(self.problem,'Закрой игру перед изменением имени или ресурсов.')
+        elif self.problem.startswith(('Missing game package: ', 'Empty game package: ')):
+            package=self.problem.split(': ',1)[1].split('. Finish updating',1)[0]
+            reason='Пустой файл игры' if self.problem.startswith('Empty') else 'Не найден файл игры'
+            self.problem=t(self.problem,f'{reason} {package}. Дождись обновления, проверь целостность файлов PGST в Steam и снова открой Workshop.')
         self.stack.setCurrentWidget(self.page if self.k else self.blank)
         if not self.k:
             self.blanktext.setText(self.problem)
@@ -734,7 +903,9 @@ class Window(QWidget):
         ru={'Checking Steam files':'Проверяю файлы Steam','Reading game content · first launch may take several minutes':'Читаю ресурсы игры. Первый запуск займёт несколько минут','Indexing media':'Собираю каталог','Checking video timelines':'Проверяю видео','Checking custom layer':'Проверяю замены','Checking installed assets':'Проверяю текущие ассеты','Matching frame rate and duration':'Подгоняю частоту и длительность','Rebuilding texture levels':'Собираю уровни текстуры','Matching sample rate and channels':'Подгоняю частоту и каналы','Decoding the replacement':'Проверяю декодирование','Preparing the custom layer':'Подготавливаю замены','Packing textures and sound':'Упаковываю текстуры и звук','Packing movie tracks':'Упаковываю видео','Verifying game packages':'Проверяю пакеты','Activating custom layer':'Применяю замены','Ready':'Готово','Preparing':'Подготовка'}
         if self.cancelWork.isVisible() and (self.abort.is_set() or s in ('Preparing the custom layer','Ready')):
             self.cancelWork.setEnabled(False);self.cancelWork.hide()
-        ru.update({'Verifying updated packages':'Проверяю обновление игры',
+        ru.update({'Updating the character name':'Меняю имя персонажа',
+                   'Packing game assets':'Упаковываю ресурсы',
+                   'Verifying updated packages':'Проверяю обновление игры',
                    'Unpacking game assets':'Распаковываю ресурсы',
                    'Unpacking videos':'Распаковываю видео',
                    'Checking the cache':'Проверяю кэш',
@@ -749,11 +920,22 @@ class Window(QWidget):
     def filter(self,m):
         self.mode=m;self.refresh()
     def refresh(self,*args):
-        if self.busy:return
+        # A preview can outlast the search debounce. Keep the latest query
+        # pending and consume it exactly once after the worker gives back the UI.
+        if self.busy:
+            if not self.closing:self.search_timer.start()
+            return
+        self.search_timer.stop()
         self.stop();self.list.blockSignals(True);self.list.clear()
         token=self.search.text().casefold().strip().split()
         custom=self.db.active_map
-        self.edited.setText(t('Replaced','Заменённые')+'   ·   '+str(len(custom)));self.reset.setEnabled(bool(custom))
+        self.edited.setText(t('Replaced','Заменённые')+'   ·   '+str(len(custom)))
+        self.reset.setEnabled(bool(custom or self.db.character_name))
+        self.nameButton.setEnabled(bool(self.db.assets) and not self.db.layer_conflict)
+        caption=t('Character name','Имя персонажа')
+        if self.db.character_name:caption+='   ·   '+self.db.character_name
+        self.nameButton.setToolTip(caption)
+        self.nameButton.setText(self.nameButton.fontMetrics().elidedText(caption,Qt.ElideRight,self.side.width()-68))
         pos=0
         for k,a in self.db.assets.items():
             if self.mode!='All' and a['kind']!=self.mode:continue
@@ -850,6 +1032,17 @@ class Window(QWidget):
         self.player.pause()
         self.task(lambda cb:studio.export_many(self.db,keys,directory,cb,custom=custom,cancel=self.abort),
                   self.reportFile,t('EXPORTING ASSETS','ЭКСПОРТ РЕСУРСОВ'),cancellable=True)
+    def nameDialog(self):
+        if self.busy or not self.db.assets or self.db.layer_conflict:return
+        self.player.pause()
+        panel=NamePanel(self)
+        try:
+            if panel.exec()!=QDialog.Accepted or not panel.ok.isEnabled():return
+            value=panel.value
+        finally:panel.deleteLater()
+        self.stop()
+        self.task(lambda cb:self.db.change(character_name=value,progress=cb),
+                  lambda _:self.refresh(),t('CHARACTER NAME','ИМЯ ПЕРСОНАЖА'))
     def templatesDialog(self,path=None,create=False):
         if self.busy:return
         self.player.pause()
@@ -857,7 +1050,7 @@ class Window(QWidget):
             self.blanktext.setText(t('Load a supported Steam build first.','Сначала загрузи поддерживаемую сборку Steam.'));return
         panel=TemplatePanel(self,path,create)
         if panel.exec()!=QDialog.Accepted:return
-        mode=panel.resultMode;spec=panel.spec;path=panel.path;keys=panel.keys[:]
+        mode=panel.resultMode;spec=panel.spec;path=panel.path;keys=panel.keys[:];include_name=panel.include_name
         if mode=='create':return self.templatesDialog(create=True)
         if mode=='undo':
             if notify(self,'Senko',t('Restore the set in use before this template?','Вернуть набор замен, который был до установки шаблона?'),True):
@@ -865,14 +1058,16 @@ class Window(QWidget):
                 self.task(lambda cb:studio.undo_mod(self.db,cb),lambda _:self.refresh(),t('RESTORING SET','ВОЗВРАТ НАБОРА'))
             return
         if mode=='apply':
-            n=sum(k in self.db.active_map for k in keys)
+            n=sum(k in self.db.active_map for k in keys)+int(include_name and bool(self.db.character_name))
             if n and not notify(self,'Senko',t(f'Replace {n} existing edits? The previous set can be restored from Templates.',
                                 f'Заменить текущие файлы ({n})? Предыдущий набор можно вернуть в разделе «Шаблоны».'),True):return
             self.stop()
             def applied(_):
-                self.edited.setChecked(True);self.mode='All';self.buttons['All'].setChecked(True)
-                self.search.clear();self.search_timer.stop();self.k=keys[0];self.refresh()
-            self.task(lambda cb:studio.apply_mod(self.db,path,spec,keys,cb,self.abort),applied,t('APPLYING TEMPLATE','УСТАНОВКА ШАБЛОНА'),cancellable=True)
+                if keys:
+                    self.edited.setChecked(True);self.mode='All';self.buttons['All'].setChecked(True)
+                    self.search.clear();self.search_timer.stop();self.k=keys[0]
+                self.refresh()
+            self.task(lambda cb:studio.apply_mod(self.db,path,spec,keys,cb,self.abort,include_name=include_name),applied,t('APPLYING TEMPLATE','УСТАНОВКА ШАБЛОНА'),cancellable=True)
             return
         dst=None
         if mode=='export':
@@ -881,7 +1076,7 @@ class Window(QWidget):
             if not dst:return
         if create:
             title=panel.title.text();author=panel.author.text()
-            self.task(lambda cb:studio.save_mod(self.db,keys,title,author,dst,cb,self.abort),self.reportFile,
+            self.task(lambda cb:studio.save_mod(self.db,keys,title,author,dst,cb,self.abort,include_name=include_name),self.reportFile,
                       t('SAVING TEMPLATE','СОХРАНЕНИЕ ШАБЛОНА'),cancellable=True)
         else:
             self.task(lambda cb:studio.copy_mod(self.db,path,dst),self.reportFile,t('COPYING TEMPLATE','КОПИРОВАНИЕ ШАБЛОНА'))
@@ -906,7 +1101,8 @@ class Window(QWidget):
         self.task(lambda progress:self.db.change(k,path,progress),lambda _:self.refresh(),
                   t('REPLACING ASSET','ЗАМЕНА РЕСУРСА') if path else t('RESTORING ORIGINAL','ВОССТАНОВЛЕНИЕ'))
     def restore_all(self):
-        if QMessageBox.question(self,'Senko',t('Remove all Workshop replacements?','Снять все замены мастерской?'))==QMessageBox.Yes:
+        if QMessageBox.question(self,'Senko',t('Remove all Workshop replacements and reset the character name?',
+                                             'Снять все замены мастерской и сбросить имя персонажа?'))==QMessageBox.Yes:
             self.stop();self.edited.setChecked(False)
             self.task(lambda p:self.db.change(progress=p),lambda _:self.refresh(),t('RESTORING ORIGINALS','ВОССТАНОВЛЕНИЕ'))
     def export(self):

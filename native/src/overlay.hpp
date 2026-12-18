@@ -1,5 +1,6 @@
 #pragma once
 #include "overlay-files.inc"
+#include "classic.inc"
 
 inline Path launcherDir() {
     std::vector<wchar_t> path(32768);
@@ -22,8 +23,8 @@ inline Path groupDir(const Game &g, Patch patch) {
 inline bool baseOK(const Game &g) {
     const auto folder = contentDir(g) / L"Paks";
     if (!g.found() || !under(g.root, folder) || !dir(folder)) return false;
-    for (const auto &f : baseFiles)
-        if (digest(folder / f.name) != f.hash) return false;
+    for (const auto &f : stockFiles(g))
+        if (!under(g.root,folder/f.name)||!file(folder/f.name)||digest(folder / f.name) != f.hash) return false;
     return true;
 }
 
@@ -41,8 +42,12 @@ inline GroupState groupStatus(const Game &g, Patch patch, const Path &folder) {
         if (!existsAt(path)) continue;
         if (!under(g.root, path) || !file(path)) return Foreign;
         const auto sum = digest(path);
-        if (sum != f.hash) {
-            const bool knownNameBuild = patch == NamesPatch && ((path.filename() == L"SenkoNames_P.utoc" && sum == "d35fdaff1f7fedd5428ceebef1f48eb31c4bce9b3eae77bae64cba789a11e0d6") ||
+        if (sum != payloadFor(g,f).hash) {
+            // Switching back from the modern family is also a recognized migration.
+            if(patch==NamesPatch && sum==f.hash){stale=true;++present;continue;}
+            const bool knownNameBuild = patch == NamesPatch && ((path.filename() == L"SenkoNames_P.ucas" && sum == "0ecb87c4b51c4516c19644c688deb5ff5e77d90581301a7cc2f3d294ba848f0d") ||
+                (path.filename() == L"SenkoNames_P.utoc" && sum == "7be5bd1a38463b7c86c06da7b3d6c43d657542deca75e8fd83b26b2925256730") ||
+                (path.filename() == L"SenkoNames_P.utoc" && sum == "d35fdaff1f7fedd5428ceebef1f48eb31c4bce9b3eae77bae64cba789a11e0d6") ||
                 (path.filename() == L"SenkoNames_P.ucas" && sum == "f18ae681bb91232d8f78f91825fccb2268730b7539e80122ba490ca8a12b0125") ||
                 (path.filename() == L"SenkoNames_P.utoc" && sum == "676eb0deb6dac7ff8c7dca46f5e84c4e0771ea41c71c2c95d7c15853698de069") ||
                 (path.filename() == L"SenkoNames_P.ucas" && sum == "0ea7787a4aef6163a043f0c24b431408bcfb7cebaf2025561b764a9b6c230d38") ||
@@ -102,7 +107,7 @@ struct Installation {
                  groups[FamPatch] != Missing || groups[NamesPatch] != Missing || existsAt(contentDir(g) / L"Paks" / L"SenkoFamMod"))
             state = Recover;
         else
-            state = baseOK(g) ? Off : Incompatible;
+            state = (g.textVariant || baseOK(g)) ? Off : Incompatible;
     }
 };
 
@@ -163,7 +168,7 @@ struct PatchTransaction {
         }
         changes.back().prepared = true;
         for (const auto &file : overlayFiles)
-            if (file.patch == patch) unpackFile(file, c.staged / file.name);
+            if (file.patch == patch) unpackFile(payloadFor(game,file), c.staged / file.name);
     }
 
     void publish() {

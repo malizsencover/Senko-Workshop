@@ -74,6 +74,62 @@ class CompatibilityTests(unittest.TestCase):
         third.check()
         self.assertNotEqual(third.cache, second.cache)
 
+    def test_editor_respects_episode_even_if_game_not_running(self):
+        manifest, chunk = self.create_layer()
+        for slot in (self.paks/'SenkoReel137', self.paks.parent/'.reel137-stage'):
+            slot.mkdir()
+            with self.assertRaisesRegex(ValueError, 'Story episode'):
+                self.db.change()
+            with self.assertRaisesRegex(ValueError, 'Story episode'):
+                self.db.park()
+            self.assertTrue(manifest.is_file() and chunk.is_file())
+            self.assertFalse(self.db.lock.exists())
+            slot.rmdir()
+
+    @patch.object(lib, 'idle')
+    def test_commit_rechecks_story_session(self, idle):
+        manifest, _ = self.create_layer()
+        def trigger(_items, lock, progress, *, character_name=None):
+            (self.paks/'SenkoReel137').mkdir()
+            return lock/'unused'
+        with patch.object(self.db, 'build', trigger), self.assertRaisesRegex(ValueError, 'Story episode'):
+            self.db.change()
+        self.assertTrue(manifest.exists())
+        self.assertFalse(self.db.lock.exists())
+
+    @unittest.skipUnless(lib.os.name=='nt', 'Win32 named mutex')
+    def test_writer_excludes_other_windows_threads(self):
+        result=[]
+        def attempt():
+            try:
+                with lib.package_writer():
+                    result.append('locked')
+            except RuntimeError:
+                result.append('busy')
+        with lib.package_writer():
+            t=threading.Thread(target=attempt)
+            t.start();t.join(5)
+        attempt()
+        self.assertEqual(result,['busy','locked'])
+
+    def test_missing_and_zero_global_package_give_recovery_steps(self):
+        p=self.paks/'global.ucas'
+        p.write_bytes(b'')
+        with self.assertRaisesRegex(ValueError, 'Empty game package: global.ucas.*verify game files in Steam'):
+            cat.stamp(self.paks)
+        p.unlink()
+        with self.assertRaisesRegex(ValueError, 'Missing game package: global.ucas.*verify game files in Steam'):
+            cat.stamp(self.paks)
+
+    @unittest.skipUnless(lib.os.name=='nt', 'Case-insensitive Steam folder')
+    def test_windows_spelling_does_not_create_a_second_package(self):
+        previous=cat.stamp(self.paks)
+        p=self.paks/'global.ucas'
+        p.rename(self.paks/'GLOBAL.UCAS')
+        if not p.is_file():
+            self.skipTest('Folder is case sensitive')
+        self.assertEqual(cat.stamp(self.paks), previous)
+
     def test_change_during_hashing(self):
         def update(*_):
             self.install(StateFlags='6')

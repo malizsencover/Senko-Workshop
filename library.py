@@ -3,11 +3,16 @@ import hashlib, json, os, shutil, struct, sys, tempfile, uuid, re
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import psutil
+from contextlib import contextmanager
+from functools import wraps
 import catalogue as cat
+import character
 import media as md
 from media import require, GAME
 
 BUILD='27263398'
+CURRENT_PROFILE='e726d3dd6f0e74412fa997e7abe777a13ae8cf3e5ccc4ac7e92fddf74b31be99'
+KEEP_NAME=object()
 NAME='SenkoCustom_3_P'
 CID='41870027c0e80925'
 SEED=bytes.fromhex('6e436f490500000041870027c0e80925000000000000000000000000000000000000000000000000000000003c00000000000000040000000000000000000000')
@@ -24,6 +29,40 @@ def idle():
     for p in psutil.process_iter(['name']):
         if (p.info['name'] or '').lower().startswith(GAME.lower()):
             raise RuntimeError('Close the game before changing assets.')
+@contextmanager
+def package_writer():
+    """Serialize changes with the native launcher. Windows releases on crash."""
+    if os.name != 'nt':
+        yield
+        return
+    from ctypes import WinDLL, wintypes as w
+    k = WinDLL('kernel32', use_last_error=True)
+    k.CreateMutexW.argtypes = (w.LPVOID, w.BOOL, w.LPCWSTR)
+    k.CreateMutexW.restype = w.HANDLE
+    k.WaitForSingleObject.argtypes = (w.HANDLE, w.DWORD)
+    k.WaitForSingleObject.restype = w.DWORD
+    k.ReleaseMutex.argtypes = k.CloseHandle.argtypes = (w.HANDLE,)
+    h = k.CreateMutexW(None, False, r'Local\Senko.PackageWrite.4150720.v1')
+    if not h:
+        raise RuntimeError('Could not lock game files. Close other Senko tools and retry.')
+    try:
+        if k.WaitForSingleObject(h, 0) not in (0, 0x80):
+            raise RuntimeError('Senko Launcher is changing game files. Wait a moment and retry.')
+        try:
+            yield
+        finally:
+            k.ReleaseMutex(h)
+    finally:
+        k.CloseHandle(h)
+
+def exclusive_change(fn):
+    @wraps(fn)
+    def call(self, *args, **kwargs):
+        with package_writer():
+            self.require_editable()
+            return fn(self, *args, **kwargs)
+    return call
+
 def link(src,dst):
     dst.parent.mkdir(exist_ok=True,parents=True)
     try:os.link(src,dst)
@@ -59,7 +98,7 @@ class Library:
         self.lock=self.paks.parent/'.senko-open-write'
         self.cache_base=Path(cache or os.environ.get('SENKO_CACHE',md.HERE.parent.parent/'Cache' if getattr(sys,'frozen',False) else md.HERE.parent/'Cache')).resolve()
         require(not self.cache_base.is_relative_to(self.paks.resolve()),'Choose a cache outside Paks.')
-        self.assets={};self.active_map={};self.stamp=None
+        self.assets={};self.active_map={};self.character_name=None;self.stamp=None
         self.detail='';self.build_id=BUILD;self.layer_conflict=False;self.pending_layer=None
         self.hashes=read(PROFILE)
         self.profile=cat.profile(self.hashes)
@@ -154,7 +193,7 @@ class Library:
             self.assets={a['key']:a for a in sorted(items,key=lambda a:a['name'].casefold())}
             emit(96,'Checking custom layer')
             self.layer_conflict=False
-            try:self.active_map=self.current()
+            try:self.active_map,self.character_name=self.installed()
             except (OSError,ValueError,KeyError):
                 self.layer_conflict=True
                 raise
@@ -203,14 +242,23 @@ class Library:
         for name in files:
             p=self.active/name;plain(p)
             require(digest(p)==m['files'][name],'A patch file was changed externally. No files changed.')
+        named='character_name' in m
+        if named:
+            require('profile' in m,'Unbound character name.')
+            character.canonical(m['character_name'])
         if 'profile' in m:
             proof=self.active/cat.PROOF;plain(proof)
             rows=proof.read_text('ascii').splitlines()
-            require(len(rows)==10 and rows[0]=='SenkoWorkshop/1' and
+            require(len(rows)==10 and rows[0]==('SenkoWorkshop/2' if named else 'SenkoWorkshop/1') and
                     cat.profile(dict(zip(cat.STOCK,rows[1:6])))==m['profile'] and
                     rows[6:]==[m['files'][f] for f in files]+[digest(manifest)],'Damaged compatibility record.')
         else:require(m.get('build')==BUILD,'Unknown patch. No changes.')
         return m
+    def require_editable(self):
+        # Reads/exports still use the base packages. Do not write during a story session.
+        for path in (self.paks/'SenkoReel137', self.paks.parent/'.reel137-stage'):
+            require(not os.path.lexists(path), 'Story episode is mounted or being prepared. Close PGST and let Senko Launcher finish, then retry.')
+    @exclusive_change
     def park(self):
         """Recover our patch even after Steam updates. Preserve all bytes outside Paks."""
         idle();plain(self.paks);plain(self.active)
@@ -220,19 +268,22 @@ class Library:
         idle()
         require(cat.steam_build(self.root)==build and not self.lock.exists(),'Game changed. Reopen Workshop.')
         dst=self.paks.parent/('Senko-backup-'+uuid.uuid4().hex)
-        self.active.rename(dst);self.active_map={}
+        self.require_editable()
+        self.active.rename(dst);self.active_map={};self.character_name=None
         self.pending_layer=None;self.layer_conflict=False
         return dst
     def current(self):
+        return self.installed()[0]
+    def installed(self):
         plain(self.active)
-        if not self.active.exists():return {}
+        if not self.active.exists():return {},None
         m=self.verified_layer()
         if m.get('profile',cat.profile(read(PROFILE)))!=self.profile:
             self.pending_layer=m
             raise ValueError('Steam packages have changed. Rebuild your replacements before playing.')
         for k,e in m['items'].items():
             require(k in self.assets and re.fullmatch('[a-f0-9]{64}',e['id']),'Unknown replacement.')
-        return m['items']
+        return m['items'],m.get('character_name')
     def read_asset(self,a,where=None):
         k=a['key']
         return ((where/'data' if where else self.raw/k).read_bytes(),
@@ -286,9 +337,21 @@ class Library:
                 write(stage/'checks.json',{p.name:digest(p) for p in stage.iterdir()})
                 stage.rename(out)
         return dict(id=identity,name=src.name)
-    def build(self,items,temp,progress):
+    def name_chunks(self,name):
+        # A build label alone is not evidence that the text in a cache belongs
+        # to this installation. Only use matching local packages.
+        classic=self.profile==cat.profile(read(PROFILE))
+        known=classic or self.profile==CURRENT_PROFILE
+        paths=read(self.raw.parent/'manifest.json')['chunk_paths']
+        if not known:
+            toc=self.paks/(cat.STEM+'.utoc')
+            for key in character.TABLES:
+                actual=md.run('retoc','get',toc,key,'-')
+                require(actual==(self.raw/key).read_bytes(),character.FORMAT_ERROR)
+        return character.generate(self.raw,paths,name,classic if known else None)
+    def build(self,items,temp,progress,*,character_name=None):
         dest=temp/'live';dest.mkdir()
-        if not items:return dest
+        if not items and character_name is None:return dest
         raw=temp/'store';chunks=raw/'chunks';chunks.mkdir(parents=True)
         clips=temp/'clips';clips.mkdir()
         entries={};keys=[];videos={}
@@ -311,9 +374,16 @@ class Library:
                     b=k[:-2]+'02'
                     entries[b]=entries[k][:-7]+'.ubulk'
                     link(verified('bulk'),chunks/b)
+        if character_name is not None:
+            progress(61,'Updating the character name')
+            for key,path,body in self.name_chunks(character_name):
+                require(key not in entries,'Duplicate character package.')
+                entries[key]=path
+                keys.append(key)
+                with (chunks/key).open('xb') as out:out.write(body)
         (chunks/(CID+'00000006')).write_bytes(container_header(cat.header_data(self.raw,self.header),keys))
         write(raw/'manifest.json',dict(chunk_paths=entries,version='ReplaceIoChunkHashWithIoHash',mount_point='../../../'))
-        progress(66,'Packing textures and sound')
+        progress(66,'Packing game assets')
         toc=dest/(NAME+'.utoc')
         md.run('retoc','pack-raw',raw,toc)
         progress(74,'Packing movie tracks')
@@ -330,37 +400,45 @@ class Library:
                 require(digest(temp/'check-movies'/name)==h,'Movie mismatch')
         files={p.name:digest(p) for p in dest.iterdir()}
         manifest=dest/'workshop.json'
-        write(manifest,dict(build=self.build_id,profile=self.profile,items=items,files=files))
-        rows=['SenkoWorkshop/1']+[self.hashes[n] for n in cat.STOCK]
+        metadata=dict(build=self.build_id,profile=self.profile,items=items,files=files)
+        if character_name is not None:metadata['character_name']=character_name
+        write(manifest,metadata)
+        rows=['SenkoWorkshop/2' if character_name is not None else 'SenkoWorkshop/1']+[self.hashes[n] for n in cat.STOCK]
         rows.extend(files[NAME+ext] for ext in ('.pak','.utoc','.ucas'))
         (dest/cat.PROOF).write_bytes(('\n'.join(rows+[digest(manifest)])+'\n').encode('ascii'))
         return dest
-    def change(self,k=None,src=None,progress=lambda *x:None,*,batch=None,before_commit=None,migration=None):
+    @exclusive_change
+    def change(self,k=None,src=None,progress=lambda *x:None,*,batch=None,before_commit=None,migration=None,character_name=KEEP_NAME):
         if src is not None:require(k in self.assets,'Select an asset.')
+        reset=k is None and batch is None and character_name is KEEP_NAME
+        new_name=self.character_name if character_name is KEEP_NAME else character_name
+        if reset:new_name=None
+        if new_name is not None:character.canonical(new_name)
         idle();self.check()
         try:self.lock.mkdir()
         except FileExistsError:raise RuntimeError('Workshop is busy. Check for a pending operation in '+str(self.lock))
         try:
             progress(6,'Checking installed assets')
             def existing():
-                if migration is None:return self.current()
+                if migration is None:return self.installed()
                 require(self.verified_layer()==migration,'The installed layer changed. Reopen Workshop.')
-                return {}
-            items=existing()
-            require(items==self.active_map,'Assets changed. Reopen the workshop.')
+                return {},None
+            items,installed_name=existing()
+            require((items,installed_name)==(self.active_map,self.character_name),'Assets changed. Reopen the workshop.')
             if batch is not None:items=batch(items)
             elif src is not None:items[k]=self.convert(self.assets[k],Path(src).resolve(),progress)
-            elif k is None:items.clear()
-            else:items.pop(k,None)
-            stage=self.build(items,self.lock,progress)
+            elif reset:items.clear()
+            elif k is not None:items.pop(k,None)
+            stage=self.build(items,self.lock,progress,character_name=new_name)
             progress(95,'Activating custom layer')
             idle();self.check()
-            require(existing()==self.active_map,'Concurrent changes detected.')
+            require(existing()==(self.active_map,self.character_name),'Concurrent changes detected.')
+            self.require_editable()
             old=self.lock/'previous'
             if self.active.exists():self.active.rename(old)
             published=False
             try:
-                if items:
+                if items or new_name is not None:
                     stage.rename(self.active)
                     published=True
                 # Publish the undo record only while the previous layer is recoverable.
@@ -374,7 +452,7 @@ class Library:
                 if published:self.active.rename(stage)
                 if old.exists():old.rename(self.active)
                 raise
-            self.active_map=items
+            self.active_map=items;self.character_name=new_name
             if old.exists():old.rename(self.lock/'retired')
             progress(100,'Ready')
             return items

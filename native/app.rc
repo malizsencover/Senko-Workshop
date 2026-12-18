@@ -8,8 +8,8 @@
 #include "payload.rc"
 
 1 VERSIONINFO
- FILEVERSION 1,5,0,0
- PRODUCTVERSION 1,5,0,0
+ FILEVERSION 1,5,1,0
+ PRODUCTVERSION 1,5,1,0
  FILEOS VOS_NT_WINDOWS32
  FILETYPE VFT_APP
 BEGIN
@@ -19,10 +19,10 @@ BEGIN
   BEGIN
    VALUE "CompanyName", "@malizsencover\0"
    VALUE "FileDescription", "Senko Mod Launcher\0"
-   VALUE "FileVersion", "1.5.0\0"
+   VALUE "FileVersion", "1.5.1\0"
    VALUE "OriginalFilename", "SenkoLauncher.exe\0"
    VALUE "ProductName", "Senko Mod\0"
-   VALUE "ProductVersion", "1.5.0\0"
+   VALUE "ProductVersion", "1.5.1\0"
   END
  END
  BLOCK "VarFileInfo"

@@ -4,6 +4,7 @@
 #include <charconv>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -180,6 +181,9 @@ struct Game {
     Path root, steam;
     int lang = -1;
     string build, target, flags;
+    // Set only by checkRelease() after a full content and container check.
+    bool textVariant = false;
+    bool classic = false;
     bool found() const { return !root.empty() && !steam.empty(); }
 };
 inline bool leafName(const string &s) {

@@ -38,14 +38,23 @@ def stamp(paks):
     paths = []
     for name in STOCK:
         p=paks/name
-        require(p.is_file() and not p.is_symlink(), 'Missing game package: '+name)
+        hint = '. Finish updating PGST, then verify game files in Steam and reopen Workshop.'
+        require(p.is_file() and not p.is_symlink(), 'Missing game package: '+name+hint)
         info=p.stat()
-        require(info.st_size>0, 'Empty game package: '+name)
+        require(info.st_size>0, 'Empty game package: '+name+hint)
         paths.append((info.st_size,info.st_mtime_ns,info.st_ino))
     # A new split container or a second base package requires an explicit mounting policy.
+    # NTFS preserves the installed spelling. Resolve case aliases only if they
+    # really are the expected file, never ignore an extra container.
+    seen=set()
+    expected={n.casefold(): n for n in STOCK}
     for p in paks.iterdir():
-        if p.suffix.lower() in ('.utoc','.ucas','.pak') and p.name not in STOCK:
+        if p.suffix.lower() not in ('.utoc','.ucas','.pak'):
+            continue
+        key=p.name.casefold()
+        if key not in expected or key in seen or not p.samefile(paks/expected[key]):
             raise ValueError('Unsupported extra package in the game root: '+p.name)
+        seen.add(key)
     return tuple(paths)
 
 def fingerprint(paks,state,report):

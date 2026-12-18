@@ -1,8 +1,8 @@
 enum Patch { ScenesPatch, VoicePatch, MouthPatch, FamPatch, NamesPatch, PatchCount };
 struct PatchFile { const char *name; const char *hash; Patch patch; int resource; unsigned unpacked; };
 inline constexpr PatchFile overlayFiles[] = {
-    {"SenkoNames_P.utoc", "7be5bd1a38463b7c86c06da7b3d6c43d657542deca75e8fd83b26b2925256730", NamesPatch, 221, 0},
-    {"SenkoNames_P.ucas", "0ecb87c4b51c4516c19644c688deb5ff5e77d90581301a7cc2f3d294ba848f0d", NamesPatch, 220, 0},
+    {"SenkoNames_P.utoc", "c4bed82bffaabeac83730653592eedc7eaf0e6026c907703de3ec9c337b5f246", NamesPatch, 221, 0},
+    {"SenkoNames_P.ucas", "35a9a7e2da895e9d86b6e76f63bce43d025d49bae3533c407dee55ec84cf341b", NamesPatch, 220, 0},
     {"SenkoNames_P.pak", "75e7144577253917f6da7312ef5e585b12fb728226a22b0938323751a6b555cd", NamesPatch, 219, 0},
     {"SenkoFam_2_P.pak", "75e7144577253917f6da7312ef5e585b12fb728226a22b0938323751a6b555cd", FamPatch, 210, 0},
     {"SenkoFam_2_P.ucas", "42bab090012d2d1318ba7bc16a8ea70955048c4d9eb781d8424ce8513959073f", FamPatch, 211, 0},
@@ -20,7 +20,7 @@ inline constexpr PatchFile overlayFiles[] = {
 inline constexpr PatchFile baseFiles[] = {
     {"global.ucas", "40c9c3bb050cf4eaf2c863e80603dae1b67347465b276fccf5de6bcacef17412", ScenesPatch, 0, 0},
     {"global.utoc", "df13f8e852adcf1deefc024e1507c7e576e9f81c246750a4428d9696ff2d6ada", ScenesPatch, 0, 0},
-    {"PUKEY_GODDESS_SHOT_TRICK-Windows.pak", "ca7d011bf31c0a6f2dbc0bf3ceec4f860f0b932edf7d51c80855aa8f20b9090d", ScenesPatch, 0, 0},
-    {"PUKEY_GODDESS_SHOT_TRICK-Windows.ucas", "fdfec74b607ebe003a5fb0a2b02e4a540f3f6fb59353af36120ddcb2974dd293", ScenesPatch, 0, 0},
-    {"PUKEY_GODDESS_SHOT_TRICK-Windows.utoc", "00c693216ea657fa7c85bc3e63359ff469732ec37c39747533037f641e71d212", ScenesPatch, 0, 0},
+    {"PUKEY_GODDESS_SHOT_TRICK-Windows.pak", "5ce71aed856d5d417ae661e52989a24842a5222c9a825f3c8b416287e12664bb", ScenesPatch, 0, 0},
+    {"PUKEY_GODDESS_SHOT_TRICK-Windows.ucas", "03a5b87ed0fb7629b01eb1ec83505112cb2949485d56c89b75fd157a1b198d4b", ScenesPatch, 0, 0},
+    {"PUKEY_GODDESS_SHOT_TRICK-Windows.utoc", "6a4290fe24af158daa1630ae76bb4a34b855ae01df088b4e911c7aec40ba89e0", ScenesPatch, 0, 0},
 };

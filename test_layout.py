@@ -54,8 +54,85 @@ class WorkshopLayoutTests(unittest.TestCase):
                 win.deleteLater()
                 self.app.processEvents()
 
+    def test_search_during_preview_is_not_dropped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = library.Library(Path(tmp) / 'game', Path(tmp) / 'cache')
+            with patch.object(main.Window, 'task'):
+                win = main.Window(db)
+            win.loading = False
+            win.elapsed.stop()
+            try:
+                db.assets = {
+                    key: dict(name=key, kind='Audio', path='Content/' + key + '.uasset')
+                    for key in ('BELL', 'CHEERS')
+                }
+                win.mode = 'Audio'
+                with patch.object(win, 'preview'):
+                    win.search.setText('bell')
+                    win.busy = True
+                    # A single-shot timer is inactive when its callback starts.
+                    win.search_timer.stop()
+                    win.search_timer.timeout.emit()
+                    self.assertTrue(win.search_timer.isActive())
+                    # A newer query supersedes the deferred one.
+                    win.search.setText('cheers')
+                    win.busy = False
+                    win.search_timer.timeout.emit()
+                    self.assertEqual(win.visibleKeys(), ['CHEERS'])
+                    self.assertEqual(win.k, 'CHEERS')
+                    self.assertFalse(win.search_timer.isActive())
+            finally:
+                win.busy = False
+                win.close()
+                win.deleteLater()
+                self.app.processEvents()
+
     def test_compact_russian(self):
         self.check_layout(True, 1024, 600)
 
     def test_default_english(self):
         self.check_layout(False, 1400, 855)
+
+    def test_name_dialog_and_optional_template_field(self):
+        for ru in (True,False):
+            with tempfile.TemporaryDirectory() as tmp, self.subTest(ru=ru):
+                main.RU=ru
+                db=library.Library(Path(tmp)/'game',Path(tmp)/'workspace/Cache')
+                db.character_name='Luna'
+                with patch.object(main.Window,'task'):
+                    win=main.Window(db)
+                win.elapsed.stop()
+                win.loading=False
+                try:
+                    panel=main.NamePanel(win)
+                    panel.show()
+                    self.app.processEvents()
+                    self.assertFalse(panel.ok.isEnabled())
+                    panel.edit.setText('Мику')
+                    self.assertTrue(panel.ok.isEnabled())
+                    self.assertEqual(panel.preview.text,'Мику')
+                    panel.edit.setText('<bad>')
+                    self.assertFalse(panel.ok.isEnabled())
+                    panel.restore.click()
+                    self.assertIsNone(panel.value)
+                    self.assertTrue(panel.ok.isEnabled())
+                    panel.reject()
+                    share=main.TemplatePanel(win,create=True)
+                    share.title.setText('Test')
+                    self.assertTrue(share.ok.isEnabled() and share.include_name)
+                    share.nameCheck.setChecked(False)
+                    self.assertFalse(share.ok.isEnabled())
+                    share.reject()
+                    preset=main.studio.save_mod(db,[],'Test','',Path(tmp)/'Test.senkomod',lambda *_:None)
+                    db.character_name='Existing'
+                    incoming=main.TemplatePanel(win,preset)
+                    self.assertFalse(incoming.include_name or incoming.ok.isEnabled())
+                    incoming.nameCheck.setChecked(True)
+                    self.assertTrue(incoming.ok.isEnabled() and incoming.include_name)
+                    self.assertEqual(incoming.keys,[])
+                    self.assertEqual(incoming.nameBoard.text,'Luna')
+                    incoming.reject()
+                finally:
+                    win.close()
+                    win.deleteLater()
+                    self.app.processEvents()
